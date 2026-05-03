@@ -1,0 +1,118 @@
+---
+title: "PulseMultiTransport: fan-out to multiple destinations"
+description: "PulseMultiTransport sends every pulse_logger event to a list of transports concurrently, letting you combine Console and Slack delivery in a single logger."
+---
+
+`PulseMultiTransport` wraps a list of `Transport` instances and forwards every `LogEvent` to all of them at the same time using `Future.wait`. It lets you combine any number of transports behind a single `PulseLogger` without duplicating configuration or managing multiple loggers. The preferred way to create a multi-transport logger is the `PulseLogger.multiChannel` factory constructor, which builds the `PulseMultiTransport` for you.
+
+## Using `PulseLogger.multiChannel`
+
+The `multiChannel` factory is the recommended API for fan-out logging. Pass your list of transports directly — `PulseLogger` wraps them in a `PulseMultiTransport` internally.
+
+```dart
+final logger = PulseLogger.multiChannel(
+  config: PulseConfig(
+    environment: 'QA',
+    appName: 'Checkout App',
+  ),
+  transports: [
+    const ConsoleTransport(),
+    SlackTransport(webhookUrl: webhookUrl),
+  ],
+  onError: (error, stackTrace) {
+    // Called if any transport throws and silentFailures is true.
+  },
+);
+```
+
+## Using `PulseMultiTransport` directly
+
+You can also construct a `PulseMultiTransport` and pass it as the `transport` argument to the standard `PulseLogger` constructor:
+
+```dart
+final multi = PulseMultiTransport([
+  const ConsoleTransport(),
+  SlackTransport(webhookUrl: webhookUrl),
+]);
+
+final logger = PulseLogger(
+  config: PulseConfig(
+    environment: 'QA',
+    appName: 'Checkout App',
+  ),
+  transport: multi,
+);
+```
+
+Both approaches produce identical behavior. Prefer `PulseLogger.multiChannel` for readability.
+
+## Concurrency model
+
+`PulseMultiTransport.send` calls every transport's `send` method concurrently:
+
+```dart
+await Future.wait(
+  transports.map((transport) => transport.send(event)),
+);
+```
+
+All transports receive the same `LogEvent` reference simultaneously. `Future.wait` completes when every transport's future completes, so the calling code awaits the slowest transport in the list. If any transport throws, `Future.wait` propagates the first error; `PulseLogger`'s silent-failure handling takes effect from there.
+
+## Disposal
+
+Calling `dispose()` on a `PulseMultiTransport` (or on the `PulseLogger` that owns it) disposes all wrapped transports concurrently:
+
+```dart
+await Future.wait(
+  transports.map((transport) => transport.dispose()),
+);
+```
+
+Always call `logger.dispose()` at application shutdown when `SlackTransport` or any other I/O transport is in the list, so the underlying HTTP client is properly closed.
+
+## Full example
+
+The following example mirrors the pattern used in `example/example.dart` — the logger falls back to console-only when no webhook URL is set, and uses multi-channel when one is available:
+
+```dart
+import 'dart:io';
+import 'package:pulse_logger/pulse_logger.dart';
+
+Future<void> main() async {
+  final webhookUrl = Platform.environment['SLACK_WEBHOOK_URL'];
+
+  final config = PulseConfig(
+    environment: Platform.environment['APP_ENV'] ?? 'local',
+    appName: 'Pulse Logger Example',
+    minimumLevel: LogLevel.debug,
+    defaultProperties: {'team': 'mobile'},
+    sensitiveKeys: ['email'],
+    sessionId: 'example-session',
+    appVersion: '0.1.0',
+  );
+
+  final consoleTransport = const ConsoleTransport(useColor: false);
+
+  final logger = webhookUrl == null || webhookUrl.isEmpty
+      ? PulseLogger(config: config, transport: consoleTransport)
+      : PulseLogger.multiChannel(
+          config: config,
+          transports: [
+            consoleTransport,
+            SlackTransport(webhookUrl: webhookUrl),
+          ],
+          onError: (error, stackTrace) {
+            // Keep observability on transport failures without breaking the app.
+          },
+        );
+
+  await logger.error(
+    event: 'payment_failed',
+    title: 'Payment failed',
+    error: StateError('Payment gateway rejected the request'),
+    properties: {'gateway': 'stripe', 'amount': 49.99},
+  );
+
+  await logger.dispose();
+}
+```

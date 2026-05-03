@@ -1,0 +1,119 @@
+---
+title: "SlackPayloadBuilder: Block Kit payload construction"
+description: "Full API reference for SlackPayloadBuilder: build and colorForLevel methods, Block Kit structure, level-to-color mapping, and custom builder injection."
+---
+
+`SlackPayloadBuilder` converts a `LogEvent` into the `Map<String, dynamic>` structure expected by a Slack Incoming Webhook. It produces a Block Kit payload with a color-coded attachment border, a header block, a context line, a fields section, and optional sections for properties, errors, and stack traces. Because `SlackPayloadBuilder` is a plain class with no state, it is declared `const` and can be safely shared across isolates.
+
+## Constructor
+
+```dart
+const SlackPayloadBuilder()
+```
+
+No parameters. The builder is stateless and constructed as a constant.
+
+## Methods
+
+<ResponseField name="build" type="Map<String, dynamic>">
+  Builds a complete Slack Incoming Webhook payload for `event`. Returns a map ready to be JSON-encoded and POSTed to a webhook URL. The top-level `text` field is set to `[LEVEL] title` for clients that do not render Block Kit. The `attachments` array wraps the blocks with a color border derived from `colorForLevel`.
+
+  **Signature:** `Map<String, dynamic> build(LogEvent event)`
+</ResponseField>
+
+<ResponseField name="colorForLevel" type="String">
+  Returns the hex color string used as the Slack attachment border for `level`.
+
+  **Signature:** `String colorForLevel(LogLevel level)`
+</ResponseField>
+
+## Block Kit structure
+
+`build` assembles the following blocks in order:
+
+| Block | Type | Content |
+|---|---|---|
+| Header | `header` | Emoji + `event.title` as plain text |
+| Context | `context` | `timestamp \| environment \| appName` as mrkdwn |
+| Fields | `section` | Event, Level, Environment, App — plus Session if `sessionId` is set |
+| Properties | `section` | Pretty-printed JSON code fence — only when `properties` is non-empty |
+| Error | `section` | Error object in a code fence — only when `error` is non-null |
+| Stack trace | `section` | Stack trace in a code fence — only when `stackTrace` is non-null |
+
+### Example payload (JSON)
+
+```json
+{
+  "text": "[ERROR] Payment failed",
+  "attachments": [
+    {
+      "color": "#DC2626",
+      "blocks": [
+        {
+          "type": "header",
+          "text": { "type": "plain_text", "text": ":x: Payment failed", "emoji": true }
+        },
+        {
+          "type": "context",
+          "elements": [
+            { "type": "mrkdwn", "text": "2026-05-03T12:00:00.000Z | production | Checkout" }
+          ]
+        },
+        {
+          "type": "section",
+          "fields": [
+            { "type": "mrkdwn", "text": "*Event*\n`payment_failed`" },
+            { "type": "mrkdwn", "text": "*Level*\n`error`" },
+            { "type": "mrkdwn", "text": "*Environment*\n`production`" },
+            { "type": "mrkdwn", "text": "*App*\n`Checkout`" }
+          ]
+        },
+        {
+          "type": "section",
+          "text": { "type": "mrkdwn", "text": "*Error*\n```StripeException: card_declined```" }
+        }
+      ]
+    }
+  ],
+  "blocks": ["...same blocks array..."]
+}
+```
+
+## Color mapping
+
+<ResponseField name="colorForLevel" type="String">
+  | Level | Hex color |
+  |---|---|
+  | `debug` | `#9CA3AF` (gray) |
+  | `info` | `#2563EB` (blue) |
+  | `warning` | `#F59E0B` (amber) |
+  | `error` | `#DC2626` (red) |
+  | `critical` | `#7F1D1D` (dark red) |
+</ResponseField>
+
+## Injecting a custom payload builder
+
+`SlackPayloadBuilder` is injectable via the `payloadBuilder` parameter of `SlackTransport`. Extend the class and override `build` or `colorForLevel` to customize the payload without replacing the full transport.
+
+```dart
+import 'package:pulse_logger/pulse_logger.dart';
+
+class BrandedPayloadBuilder extends SlackPayloadBuilder {
+  const BrandedPayloadBuilder();
+
+  @override
+  String colorForLevel(LogLevel level) {
+    // Always use brand blue regardless of level.
+    return '#0052CC';
+  }
+}
+
+final transport = SlackTransport(
+  webhookUrl: 'https://hooks.slack.com/services/T000/B000/xxxx',
+  payloadBuilder: const BrandedPayloadBuilder(),
+);
+```
+
+<Note>
+`SlackTransport` defaults to `const SlackPayloadBuilder()` when no `payloadBuilder` is supplied. You only need to provide one if you want to change how events are formatted in Slack.
+</Note>

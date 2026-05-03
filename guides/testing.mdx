@@ -1,0 +1,265 @@
+---
+title: "Testing pulse_logger integrations with mock transports"
+description: "Write reliable Dart tests for pulse_logger integrations using mock transports, strict failure mode, and event property assertions."
+---
+
+Testing code that uses pulse_logger is straightforward because the SDK is designed around injectable dependencies. You can replace any real transport with an in-memory stub, control failure behavior with a single config flag, and make assertions directly against the `LogEvent` values that were sent.
+
+## Using silentFailures: false in tests
+
+By default, `PulseConfig.silentFailures` is `true`, which means transport failures are swallowed at runtime. In tests you almost always want the opposite: if a transport throws, the test should fail visibly.
+
+Set `silentFailures: false` to make `PulseLogger` rethrow any exception that escapes `transport.send`:
+
+```dart
+import 'package:pulse_logger/pulse_logger.dart';
+import 'package:test/test.dart';
+
+void main() {
+  test('rethrows transport failures when silentFailures is false', () async {
+    final logger = PulseLogger(
+      config: PulseConfig(
+        environment: 'test',
+        appName: 'My App',
+        silentFailures: false,
+      ),
+      transport: _FailingTransport(),
+    );
+
+    await expectLater(
+      logger.info(event: 'will_fail', title: 'Will fail'),
+      throwsA(isA<StateError>()),
+    );
+  });
+}
+
+class _FailingTransport implements Transport {
+  @override
+  Future<void> send(LogEvent event) async {
+    throw StateError('transport failed');
+  }
+
+  @override
+  Future<void> dispose() async {}
+}
+```
+
+<Tip>
+Always use `silentFailures: false` in unit tests. A test that passes silently despite a broken transport gives you false confidence about your integration.
+</Tip>
+
+## Injecting a mock transport
+
+The `Transport` interface exposes a single `send` method, making it easy to write a minimal in-memory stub. A mock transport that captures events is all you need for most assertions:
+
+```dart
+import 'package:pulse_logger/pulse_logger.dart';
+
+/// Test transport that captures sent events in memory.
+class MockTransport implements Transport {
+  /// Events captured through [send].
+  final List<LogEvent> events = <LogEvent>[];
+
+  /// Whether [dispose] has been called.
+  bool disposed = false;
+
+  @override
+  Future<void> send(LogEvent event) async {
+    events.add(event);
+  }
+
+  @override
+  Future<void> dispose() async {
+    disposed = true;
+  }
+}
+```
+
+Inject it as the `transport` when constructing `PulseLogger`:
+
+```dart
+import 'package:pulse_logger/pulse_logger.dart';
+import 'package:test/test.dart';
+
+void main() {
+  test('track sends a single event', () async {
+    final transport = MockTransport();
+    final logger = PulseLogger(
+      config: PulseConfig(environment: 'test', appName: 'My App'),
+      transport: transport,
+    );
+
+    await logger.info(
+      event: 'user_login_started',
+      title: 'User login started',
+      properties: {'source': 'google'},
+    );
+
+    expect(transport.events, hasLength(1));
+    expect(transport.events.single.event, 'user_login_started');
+    expect(transport.events.single.properties['source'], 'google');
+  });
+}
+```
+
+## Testing event properties and sanitization
+
+Because sanitization runs inside `PulseLogger` before `transport.send` is called, the `LogEvent` values captured by `MockTransport` already have sensitive values replaced with `[REDACTED]`. This lets you verify sanitization behavior end-to-end:
+
+```dart
+import 'package:pulse_logger/pulse_logger.dart';
+import 'package:test/test.dart';
+
+void main() {
+  test('built-in sensitive keys are redacted', () async {
+    final transport = MockTransport();
+    final logger = PulseLogger(
+      config: PulseConfig(environment: 'test', appName: 'My App'),
+      transport: transport,
+    );
+
+    await logger.track(
+      event: 'user_login_started',
+      title: 'User login started',
+      properties: {
+        'token': 'abc123',
+        'source': 'google',
+      },
+    );
+
+    final props = transport.events.single.properties;
+    expect(props['token'], '[REDACTED]');
+    expect(props['source'], 'google');
+  });
+
+  test('custom sensitive keys via sensitiveKeys are redacted', () async {
+    final transport = MockTransport();
+    final logger = PulseLogger(
+      config: PulseConfig(
+        environment: 'test',
+        appName: 'My App',
+        sensitiveKeys: ['email', 'phone'],
+      ),
+      transport: transport,
+    );
+
+    await logger.info(
+      event: 'signup_completed',
+      title: 'Signup completed',
+      properties: {
+        'email': 'user@example.com',
+        'phone': '+1-555-0100',
+        'plan': 'pro',
+      },
+    );
+
+    final props = transport.events.single.properties;
+    expect(props['email'], '[REDACTED]');
+    expect(props['phone'], '[REDACTED]');
+    expect(props['plan'], 'pro');
+  });
+}
+```
+
+## Testing level filtering
+
+Events below `PulseConfig.minimumLevel` are dropped before `transport.send` is ever called. Use this to verify that your level configuration is working correctly:
+
+```dart
+import 'package:pulse_logger/pulse_logger.dart';
+import 'package:test/test.dart';
+
+void main() {
+  test('events below minimumLevel are never sent', () async {
+    final transport = MockTransport();
+    final logger = PulseLogger(
+      config: PulseConfig(
+        environment: 'test',
+        appName: 'My App',
+        minimumLevel: LogLevel.warning,
+      ),
+      transport: transport,
+    );
+
+    await logger.debug(event: 'debug_event', title: 'Debug event');
+    await logger.info(event: 'info_event', title: 'Info event');
+    await logger.warning(event: 'warning_event', title: 'Warning event');
+
+    expect(transport.events, hasLength(1));
+    expect(transport.events.single.level, LogLevel.warning);
+  });
+}
+```
+
+## Testing SlackTransport with an injected post function
+
+`SlackTransport` accepts an optional `post` parameter — a function with the same signature as the internal HTTP call. Supplying it bypasses the real `HttpClient`, letting you test Slack payload formatting and error handling without network access:
+
+```dart
+import 'dart:convert';
+import 'package:pulse_logger/pulse_logger.dart';
+import 'package:test/test.dart';
+
+void main() {
+  test('throws SlackTransportException on non-2xx response', () async {
+    final transport = SlackTransport(
+      webhookUrl: 'https://hooks.slack.com/services/test',
+      post: (url, headers, body) async {
+        return (statusCode: 500, body: 'Internal Server Error');
+      },
+    );
+
+    await expectLater(
+      transport.send(LogEvent(
+        event: 'payment_failed',
+        title: 'Payment failed',
+        level: LogLevel.error,
+        timestamp: DateTime.now().toUtc(),
+        environment: 'test',
+        appName: 'My App',
+        properties: {},
+      )),
+      throwsA(isA<SlackTransportException>()),
+    );
+  });
+
+  test('sends JSON with content-type header', () async {
+    late Map<String, String> capturedHeaders;
+    late String capturedBody;
+
+    final transport = SlackTransport(
+      webhookUrl: 'https://hooks.slack.com/services/test',
+      post: (url, headers, body) async {
+        capturedHeaders = headers;
+        capturedBody = body;
+        return (statusCode: 200, body: 'ok');
+      },
+    );
+
+    await transport.send(LogEvent(
+      event: 'checkout_started',
+      title: 'Checkout started',
+      level: LogLevel.info,
+      timestamp: DateTime.utc(2026, 5, 1, 12, 0),
+      environment: 'test',
+      appName: 'My App',
+      properties: {},
+    ));
+
+    expect(capturedHeaders['content-type'], 'application/json; charset=utf-8');
+    final body = jsonDecode(capturedBody) as Map<String, dynamic>;
+    expect(body, contains('text'));
+  });
+}
+```
+
+<Note>
+When you pass a `post` override to `SlackTransport`, calling `dispose()` on it is a no-op — no `HttpClient` is created to close.
+</Note>
+
+## Related pages
+
+- [Error handling guide](/guides/error-handling)
+- [Transport interface](/api/transport)
+- [SlackTransport reference](/api/slack-transport)
+- [PulseConfig reference](/api/pulse-config)

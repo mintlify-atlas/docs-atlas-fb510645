@@ -1,0 +1,89 @@
+---
+title: 'Log levels: severity values and filtering behavior'
+description: 'How the LogLevel enum works in Pulse Logger, what each severity value means, and how minimumLevel filtering drops events before transport delivery.'
+---
+
+`LogLevel` is a Dart enum that assigns a numeric severity to every event emitted by Pulse Logger. Each level has an integer `severity` value that the pipeline uses to compare and filter events at runtime. Setting `PulseConfig.minimumLevel` to any level means only events at or above that severity will be dispatched to transports — everything below is silently dropped before any transport code runs.
+
+## Severity table
+
+| Level | Severity | Intended use |
+|---|---|---|
+| `debug` | `0` | Verbose diagnostic events during active development. Expect high volume. |
+| `info` | `1` | Normal operational events that confirm expected progress through a flow. |
+| `warning` | `2` | Recoverable problems or unusual states that deserve attention. |
+| `error` | `3` | Failed operations that should be investigated by your team. |
+| `critical` | `4` | High-impact failures that may require immediate action. |
+
+## Level definitions
+
+**`LogLevel.debug` — severity 0**
+
+Verbose diagnostic events useful during development. Use `debug` for tracing intermediate state, function entry/exit, or values you need during local investigation but do not want in production. The default `minimumLevel` of `LogLevel.debug` means debug events are emitted unless you explicitly raise the threshold.
+
+**`LogLevel.info` — severity 1**
+
+Normal operational events that confirm expected progress. Use `info` for milestones in a user flow — login succeeded, checkout completed, sync finished — where the event records something that should happen and did.
+
+**`LogLevel.warning` — severity 2**
+
+Recoverable problems or unusual states that deserve attention. Use `warning` when your code handled a situation gracefully but something was off: a retry succeeded, a fallback was taken, a rate limit was approached, or a deprecated code path was exercised.
+
+**`LogLevel.error` — severity 3**
+
+Failed operations that should be investigated. Use `error` when something that should have worked did not: an API call failed, a payment was declined, a required resource was unavailable. Unlike `critical`, an `error` event does not imply immediate system impact.
+
+**`LogLevel.critical` — severity 4**
+
+High-impact failures that may require immediate action. Reserve `critical` for situations where the system is in a degraded or broken state: data integrity issues, total service unavailability, or failures with downstream user impact that need immediate human attention.
+
+## Comparison operators
+
+`LogLevel` implements `<`, `<=`, `>`, and `>=` operators based on the underlying `severity` integer. You can use these anywhere you need to compare levels programmatically:
+
+```dart
+// true — error (3) is more severe than warning (2)
+LogLevel.error >= LogLevel.warning;
+
+// true — debug (0) is less severe than info (1)
+LogLevel.debug < LogLevel.info;
+
+// false — critical is not less than error
+LogLevel.critical < LogLevel.error;
+```
+
+## Level filtering with minimumLevel
+
+The `PulseLogger.track` method checks the incoming level against `PulseConfig.minimumLevel` before doing any other work. If the event level is below the minimum, the method returns immediately — no `LogEvent` is constructed, no properties are merged or sanitized, and no transport code runs.
+
+```dart
+// From pulse_logger.dart — the guard runs before anything else
+if (!config.enabled || level < config.minimumLevel) {
+  return;
+}
+```
+
+## Setting minimumLevel per environment
+
+A common pattern is to accept all levels during development and raise the threshold in production so only actionable events reach your transport:
+
+```dart
+LogLevel levelForEnvironment(String env) {
+  return switch (env) {
+    'development' => LogLevel.debug,   // See everything locally
+    'staging'     => LogLevel.info,    // Drop debug noise in staging
+    'production'  => LogLevel.warning, // Only warnings and above in prod
+    _             => LogLevel.debug,
+  };
+}
+
+final config = PulseConfig(
+  environment: 'production',
+  appName: 'Checkout App',
+  minimumLevel: levelForEnvironment('production'),
+);
+```
+
+<Tip>
+  Set `minimumLevel: LogLevel.warning` (or higher) when routing to a Slack transport in production. Sending `debug` and `info` events to a Slack channel creates noise that trains your team to ignore alerts — exactly the behavior you want to avoid.
+</Tip>

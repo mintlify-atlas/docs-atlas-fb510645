@@ -1,0 +1,218 @@
+---
+title: "PulseConfig — immutable runtime configuration reference"
+description: "Full API reference for PulseConfig, the immutable configuration object that controls event filtering, sanitization, and metadata for PulseLogger."
+---
+
+`PulseConfig` is the single source of truth for all runtime settings consumed by `PulseLogger` and its transports. Every instance is immutable: `defaultProperties` is stored as a `Map.unmodifiable` and `sensitiveKeys` as a `List.unmodifiable`, so neither can be mutated after construction. Pass the same `PulseConfig` instance to multiple loggers or transports when you want consistent behaviour across your application.
+
+---
+
+## Constructor
+
+```dart
+PulseConfig({
+  required String environment,
+  required String appName,
+  bool enabled = true,
+  bool silentFailures = true,
+  bool includePlatformContext = true,
+  Duration timeout = const Duration(seconds: 5),
+  LogLevel minimumLevel = LogLevel.debug,
+  Map<String, dynamic> defaultProperties = const {},
+  Iterable<String> sensitiveKeys = const [],
+  String? sessionId,
+  String? appVersion,
+  String? buildNumber,
+})
+```
+
+<ParamField path="environment" type="String" required>
+  Environment label attached to every emitted event. Common values are
+  `'development'`, `'staging'`, and `'production'`.
+</ParamField>
+
+<ParamField path="appName" type="String" required>
+  Application name attached to every emitted event and displayed by transports.
+</ParamField>
+
+<ParamField path="enabled" type="bool" default="true">
+  When `false`, all log calls are silently dropped before any event is created
+  or transport called. Useful for disabling logging in certain build flavours.
+</ParamField>
+
+<ParamField path="silentFailures" type="bool" default="true">
+  When `true` (the default), transport errors are caught and forwarded to
+  `PulseLogger.onError` without rethrowing. Set to `false` to propagate
+  transport errors to the caller.
+</ParamField>
+
+<ParamField path="includePlatformContext" type="bool" default="true">
+  Reserved for future use. In `0.1.x`, no platform context is collected or
+  injected, so this field has no runtime effect.
+</ParamField>
+
+<ParamField path="timeout" type="Duration" default="Duration(seconds: 5)">
+  A timeout budget available to custom transports that choose to read it.
+  The built-in `SlackTransport` manages its own `timeout` independently and
+  does not read from this field.
+</ParamField>
+
+<ParamField path="minimumLevel" type="LogLevel" default="LogLevel.debug">
+  Events with a severity below this level are dropped before reaching the
+  transport. See [`LogLevel`](/api/log-level) for the full severity scale.
+</ParamField>
+
+<ParamField path="defaultProperties" type="Map<String, dynamic>" default="const {}">
+  Key-value pairs merged into every event before delivery. Call-site properties
+  take precedence over defaults on key conflicts. Stored as
+  `Map.unmodifiable`.
+</ParamField>
+
+<ParamField path="sensitiveKeys" type="Iterable<String>" default="const []">
+  Additional property keys whose values should be redacted by the sanitization
+  pipeline. Stored as `List.unmodifiable`. The pipeline also redacts a built-in
+  set of common sensitive keys regardless of this list.
+</ParamField>
+
+<ParamField path="sessionId" type="String?">
+  Optional session identifier attached to every emitted event and available as
+  `LogEvent.sessionId`. Useful for correlating events across a single user
+  session.
+</ParamField>
+
+<ParamField path="appVersion" type="String?">
+  Optional app version injected into every event's properties as `app_version`.
+</ParamField>
+
+<ParamField path="buildNumber" type="String?">
+  Optional build number injected into every event's properties as
+  `build_number`.
+</ParamField>
+
+---
+
+## Instance fields
+
+All fields are `final`. The object cannot be mutated after construction.
+
+<ResponseField name="environment" type="String" required>
+  Environment label such as `QA`, `staging`, or `production`.
+</ResponseField>
+
+<ResponseField name="appName" type="String" required>
+  Application name attached to every event.
+</ResponseField>
+
+<ResponseField name="enabled" type="bool">
+  Whether events should be processed. Defaults to `true`.
+</ResponseField>
+
+<ResponseField name="silentFailures" type="bool">
+  Whether SDK failures are swallowed by default. Defaults to `true`.
+</ResponseField>
+
+<ResponseField name="includePlatformContext" type="bool">
+  Reserved for future platform context collection. Has no runtime effect in
+  `0.1.x`. Defaults to `true`.
+</ResponseField>
+
+<ResponseField name="timeout" type="Duration">
+  Timeout budget available to custom transports. The built-in `SlackTransport`
+  uses its own `timeout` and does not read from this field. Defaults to
+  `Duration(seconds: 5)`.
+</ResponseField>
+
+<ResponseField name="minimumLevel" type="LogLevel">
+  Minimum event level that should be emitted. Defaults to `LogLevel.debug`.
+</ResponseField>
+
+<ResponseField name="defaultProperties" type="Map<String, dynamic>">
+  Properties merged into every event before transport delivery. Stored as an
+  unmodifiable map.
+</ResponseField>
+
+<ResponseField name="sensitiveKeys" type="List<String>">
+  Additional sensitive keys redacted by the logging pipeline. Stored as an
+  unmodifiable list.
+</ResponseField>
+
+<ResponseField name="sessionId" type="String?">
+  Optional session identifier attached to emitted events.
+</ResponseField>
+
+<ResponseField name="appVersion" type="String?">
+  Optional app version attached to emitted events via the `app_version`
+  property key.
+</ResponseField>
+
+<ResponseField name="buildNumber" type="String?">
+  Optional build number attached to emitted events via the `build_number`
+  property key.
+</ResponseField>
+
+---
+
+## Usage examples
+
+### Minimal configuration
+
+```dart
+final config = PulseConfig(
+  environment: 'production',
+  appName: 'Checkout',
+);
+```
+
+### With version and session tracking
+
+```dart
+final config = PulseConfig(
+  environment: 'staging',
+  appName: 'Checkout',
+  appVersion: '2.4.1',
+  buildNumber: '512',
+  sessionId: uuid.v4(),
+);
+```
+
+### Raising the minimum level in production
+
+```dart
+final config = PulseConfig(
+  environment: 'production',
+  appName: 'Checkout',
+  minimumLevel: LogLevel.warning,
+);
+```
+
+Events logged at `debug` or `info` are dropped without reaching the transport.
+
+### Adding default properties and sensitive key redaction
+
+```dart
+final config = PulseConfig(
+  environment: 'production',
+  appName: 'Checkout',
+  defaultProperties: {'region': 'eu-west-1', 'team': 'payments'},
+  sensitiveKeys: ['card_number', 'cvv'],
+);
+```
+
+<Note>
+  `defaultProperties` and `sensitiveKeys` are frozen at construction time via
+  `Map.unmodifiable` and `List.unmodifiable`. Passing a mutable collection
+  and later mutating it will **not** affect the config.
+</Note>
+
+### Disabling logging for a test environment
+
+```dart
+final config = PulseConfig(
+  environment: 'test',
+  appName: 'Checkout',
+  enabled: false,
+);
+```
+
+See [configuration](/configuration/pulse-config) for a full walkthrough, and
+[security](/guides/security) for guidance on sensitive key redaction.

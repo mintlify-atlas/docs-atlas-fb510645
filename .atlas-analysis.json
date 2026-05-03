@@ -1,0 +1,102 @@
+{
+  "projectType": "sdk-library",
+  "projectName": "pulse_logger",
+  "projectDescription": "A Dart-first operational event logger for lightweight process tracing, QA/production debugging, and alert-style delivery via Console and Slack transports.",
+  "theme": "luma",
+  "primaryColor": "#0c9cdc",
+  "lightColor": "#1c1c1c",
+  "darkColor": "#2fbfec",
+  "navigation": {
+    "tabs": [
+      {
+        "tab": "Documentation",
+        "groups": [
+          {
+            "group": "Get Started",
+            "pages": [
+              "introduction",
+              "quickstart",
+              "installation"
+            ]
+          },
+          {
+            "group": "Configuration",
+            "pages": [
+              "configuration/pulse-config",
+              "configuration/log-levels",
+              "configuration/sanitization"
+            ]
+          },
+          {
+            "group": "Transports",
+            "pages": [
+              "transports/overview",
+              "transports/console",
+              "transports/slack",
+              "transports/multi-transport",
+              "transports/custom"
+            ]
+          },
+          {
+            "group": "Guides",
+            "pages": [
+              "guides/error-handling",
+              "guides/security",
+              "guides/testing"
+            ]
+          }
+        ]
+      },
+      {
+        "tab": "API Reference",
+        "groups": [
+          {
+            "group": "Core",
+            "pages": [
+              "api/pulse-logger",
+              "api/pulse-config",
+              "api/log-event",
+              "api/log-level"
+            ]
+          },
+          {
+            "group": "Transports",
+            "pages": [
+              "api/transport",
+              "api/console-transport",
+              "api/slack-transport",
+              "api/pulse-multi-transport",
+              "api/slack-payload-builder"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "keyFeatures": [
+    "Structured named events with severity levels (debug, info, warning, error, critical)",
+    "ConsoleTransport for local development with optional ANSI color output",
+    "SlackTransport for Slack Incoming Webhooks with rich Block Kit payloads",
+    "PulseMultiTransport for fan-out delivery to multiple destinations simultaneously",
+    "Built-in sensitive key sanitization with recursive map/list traversal",
+    "Level filtering via minimumLevel to control what gets sent",
+    "Silent failure mode to prevent transport errors from crashing the app",
+    "Optional onError callback for transport failure observability",
+    "Default properties and app/session metadata injected into every event",
+    "Zero production dependencies — pure Dart with dart:io HTTP"
+  ],
+  "publicApiSurface": [
+    "PulseLogger",
+    "PulseLogger.multiChannel",
+    "PulseConfig",
+    "LogEvent",
+    "LogLevel",
+    "Transport",
+    "ConsoleTransport",
+    "SlackTransport",
+    "SlackTransportException",
+    "PulseMultiTransport",
+    "SlackPayloadBuilder",
+    "PulseLoggerErrorCallback"
+  ]
+}

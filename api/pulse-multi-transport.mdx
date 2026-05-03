@@ -1,0 +1,82 @@
+---
+title: "PulseMultiTransport class: fields, methods, and examples"
+description: "Full API reference for PulseMultiTransport: constructor, unmodifiable transports field, concurrent send and dispose via Future.wait, and usage examples."
+---
+
+`PulseMultiTransport` is a composite `Transport` that fans out each log event to a list of wrapped transports simultaneously. Every `send` call dispatches to all transports concurrently using `Future.wait`, so delivery to multiple destinations adds no serial latency. `dispose` follows the same pattern, closing all wrapped transports at once.
+
+## Constructor
+
+```dart
+PulseMultiTransport(Iterable<Transport> transports)
+```
+
+<ParamField path="transports" type="Iterable<Transport>" required>
+  The transports that will receive every event. The iterable is converted to an unmodifiable `List<Transport>` at construction time. Pass at least two transports to make fan-out meaningful.
+</ParamField>
+
+## Fields
+
+<ResponseField name="transports" type="List<Transport>">
+  The unmodifiable list of wrapped transports. Reflects exactly the transports passed to the constructor.
+</ResponseField>
+
+## Methods
+
+<ResponseField name="send" type="Future<void>">
+  Calls `send(event)` on every wrapped transport concurrently using `Future.wait`. The future completes when all transports have completed. If any transport throws, `Future.wait` propagates the first error.
+
+  **Signature:** `Future<void> send(LogEvent event)`
+</ResponseField>
+
+<ResponseField name="dispose" type="Future<void>">
+  Calls `dispose()` on every wrapped transport concurrently using `Future.wait`. Use this when shutting down a logger that owns a `PulseMultiTransport` directly.
+
+  **Signature:** `Future<void> dispose()`
+</ResponseField>
+
+<Note>
+`PulseLogger.multiChannel` is the recommended way to create a multi-transport logger. It constructs a `PulseMultiTransport` from a list of transports and wires it into a `PulseLogger` for you. Use `PulseMultiTransport` directly only when you need to compose transports outside of `PulseLogger`.
+</Note>
+
+## Usage examples
+
+### Using PulseLogger.multiChannel (recommended)
+
+```dart
+import 'package:pulse_logger/pulse_logger.dart';
+
+final logger = PulseLogger.multiChannel(
+  config: PulseConfig(appName: 'MyApp', environment: 'production'),
+  transports: [
+    const ConsoleTransport(),
+    SlackTransport(webhookUrl: 'https://hooks.slack.com/services/T000/B000/xxxx'),
+  ],
+);
+
+await logger.error(event: 'payment_failed', title: 'Payment failed');
+await logger.dispose();
+```
+
+### Using PulseMultiTransport directly
+
+```dart
+import 'package:pulse_logger/pulse_logger.dart';
+
+final multi = PulseMultiTransport([
+  const ConsoleTransport(),
+  SlackTransport(webhookUrl: 'https://hooks.slack.com/services/T000/B000/xxxx'),
+]);
+
+final logger = PulseLogger(
+  config: PulseConfig(appName: 'MyApp', environment: 'production'),
+  transport: multi,
+);
+
+await logger.error(event: 'payment_failed', title: 'Payment failed');
+await logger.dispose(); // disposes both wrapped transports
+```
+
+<Tip>
+Because `PulseLogger.dispose()` delegates to the underlying transport's `dispose()`, calling it on a logger backed by `PulseMultiTransport` automatically disposes every wrapped transport. You do not need to call `dispose` on the transports individually.
+</Tip>

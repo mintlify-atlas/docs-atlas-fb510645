@@ -1,0 +1,395 @@
+---
+title: "PulseLogger — main entry point for event logging"
+description: "Complete API reference for PulseLogger, the main entry point for structured operational event logging, wrapping a Transport and PulseConfig instance."
+---
+
+`PulseLogger` is the main entry point for operational event logging in pulse_logger. It wraps a [`Transport`](/api/transport) responsible for delivery and a [`PulseConfig`](/api/pulse-config) that governs filtering, sanitization, and metadata. Every log call passes through the same internal pipeline: level filtering, property merging, sanitization, and finally transport delivery.
+
+---
+
+## `PulseLoggerErrorCallback` typedef
+
+```dart
+typedef PulseLoggerErrorCallback = void Function(
+  Object error,
+  StackTrace stackTrace,
+);
+```
+
+A callback invoked when transport delivery fails. Assign it to `onError` on either constructor to receive transport errors without rethrowing them.
+
+```dart
+void reportToSentry(Object error, StackTrace stackTrace) {
+  // forward to your error tracker
+}
+
+final logger = PulseLogger(
+  config: config,
+  transport: transport,
+  onError: reportToSentry,
+);
+```
+
+---
+
+## Constructors
+
+### `PulseLogger()`
+
+Creates a logger backed by a single transport.
+
+```dart
+PulseLogger({
+  required PulseConfig config,
+  required Transport transport,
+  PulseLoggerErrorCallback? onError,
+})
+```
+
+<ParamField path="config" type="PulseConfig" required>
+  Runtime configuration that controls filtering, sanitization, and metadata.
+  See [`PulseConfig`](/api/pulse-config).
+</ParamField>
+
+<ParamField path="transport" type="Transport" required>
+  The delivery mechanism used to send each [`LogEvent`](/api/log-event).
+  See [`Transport`](/api/transport).
+</ParamField>
+
+<ParamField path="onError" type="PulseLoggerErrorCallback">
+  Optional callback invoked when the transport throws during delivery.
+  When `config.silentFailures` is `true` (the default), errors are swallowed
+  after the callback runs.
+</ParamField>
+
+```dart
+final logger = PulseLogger(
+  config: PulseConfig(environment: 'production', appName: 'Checkout'),
+  transport: ConsoleTransport(),
+);
+```
+
+---
+
+### `PulseLogger.multiChannel()`
+
+Creates a logger that fans every event out to multiple transports simultaneously. Internally wraps them in a [`PulseMultiTransport`](/api/pulse-multi-transport).
+
+```dart
+factory PulseLogger.multiChannel({
+  required PulseConfig config,
+  required List<Transport> transports,
+  PulseLoggerErrorCallback? onError,
+})
+```
+
+<ParamField path="config" type="PulseConfig" required>
+  Shared configuration applied to all transports.
+</ParamField>
+
+<ParamField path="transports" type="List<Transport>" required>
+  Ordered list of transports that each receive a copy of every emitted event.
+</ParamField>
+
+<ParamField path="onError" type="PulseLoggerErrorCallback">
+  Optional error callback forwarded to the underlying `PulseMultiTransport`.
+</ParamField>
+
+```dart
+final logger = PulseLogger.multiChannel(
+  config: PulseConfig(environment: 'staging', appName: 'Checkout'),
+  transports: [
+    ConsoleTransport(),
+    SlackTransport(webhookUrl: webhookUrl),
+  ],
+);
+```
+
+---
+
+## Instance fields
+
+<ResponseField name="config" type="PulseConfig" required>
+  The runtime configuration attached to this logger instance.
+</ResponseField>
+
+<ResponseField name="transport" type="Transport" required>
+  The active transport used for event delivery.
+</ResponseField>
+
+<ResponseField name="onError" type="PulseLoggerErrorCallback?">
+  The optional error callback set at construction time.
+</ResponseField>
+
+---
+
+## Methods
+
+### `track()`
+
+Tracks a generic event with an explicit [`LogLevel`](/api/log-level). All other log methods delegate to `track()`.
+
+```dart
+Future<void> track({
+  required String event,
+  required String title,
+  LogLevel level = LogLevel.info,
+  Map<String, dynamic> properties = const {},
+  Object? error,
+  StackTrace? stackTrace,
+})
+```
+
+<ParamField path="event" type="String" required>
+  Stable machine-readable event name, such as `payment_failed`.
+</ParamField>
+
+<ParamField path="title" type="String" required>
+  Human-readable event title shown in transport output.
+</ParamField>
+
+<ParamField path="level" type="LogLevel" default="LogLevel.info">
+  Severity level for filtering. The event is dropped when
+  `level < config.minimumLevel` or `config.enabled` is `false`.
+</ParamField>
+
+<ParamField path="properties" type="Map<String, dynamic>" default="const {}">
+  Additional structured metadata. Merged with `config.defaultProperties`,
+  then sanitized before delivery.
+</ParamField>
+
+<ParamField path="error" type="Object?">
+  Optional error object associated with the event.
+</ParamField>
+
+<ParamField path="stackTrace" type="StackTrace?">
+  Optional stack trace associated with `error`.
+</ParamField>
+
+```dart
+await logger.track(
+  event: 'checkout_completed',
+  title: 'Checkout completed',
+  level: LogLevel.info,
+  properties: {'order_id': 'ord_123', 'total': 99.99},
+);
+```
+
+---
+
+### `debug()`
+
+Tracks a [`LogLevel.debug`](/api/log-level) event.
+
+```dart
+Future<void> debug({
+  required String event,
+  required String title,
+  Map<String, dynamic> properties = const {},
+})
+```
+
+```dart
+await logger.debug(
+  event: 'cache_hit',
+  title: 'Cache hit',
+  properties: {'key': 'user:42'},
+);
+```
+
+---
+
+### `info()`
+
+Tracks a [`LogLevel.info`](/api/log-level) event.
+
+```dart
+Future<void> info({
+  required String event,
+  required String title,
+  Map<String, dynamic> properties = const {},
+})
+```
+
+```dart
+await logger.info(
+  event: 'user_login_started',
+  title: 'User login started',
+  properties: {'method': 'oauth'},
+);
+```
+
+---
+
+### `warning()`
+
+Tracks a [`LogLevel.warning`](/api/log-level) event.
+
+```dart
+Future<void> warning({
+  required String event,
+  required String title,
+  Map<String, dynamic> properties = const {},
+})
+```
+
+```dart
+await logger.warning(
+  event: 'rate_limit_approaching',
+  title: 'Rate limit approaching',
+  properties: {'remaining': 10},
+);
+```
+
+---
+
+### `error()`
+
+Tracks a [`LogLevel.error`](/api/log-level) event. Accepts an optional error object and stack trace.
+
+```dart
+Future<void> error({
+  required String event,
+  required String title,
+  Object? error,
+  StackTrace? stackTrace,
+  Map<String, dynamic> properties = const {},
+})
+```
+
+<ParamField path="event" type="String" required>
+  Machine-readable event name identifying the failure.
+</ParamField>
+
+<ParamField path="title" type="String" required>
+  Human-readable description of the failure.
+</ParamField>
+
+<ParamField path="error" type="Object?">
+  The caught error object.
+</ParamField>
+
+<ParamField path="stackTrace" type="StackTrace?">
+  Stack trace captured alongside the error.
+</ParamField>
+
+<ParamField path="properties" type="Map<String, dynamic>" default="const {}">
+  Additional context merged into the event.
+</ParamField>
+
+```dart
+try {
+  await processPayment(order);
+} catch (e, st) {
+  await logger.error(
+    event: 'payment_failed',
+    title: 'Payment failed',
+    error: e,
+    stackTrace: st,
+    properties: {'order_id': order.id},
+  );
+}
+```
+
+---
+
+### `critical()`
+
+Tracks a [`LogLevel.critical`](/api/log-level) event for high-impact failures that may require immediate action.
+
+```dart
+Future<void> critical({
+  required String event,
+  required String title,
+  Object? error,
+  StackTrace? stackTrace,
+  Map<String, dynamic> properties = const {},
+})
+```
+
+```dart
+await logger.critical(
+  event: 'database_unreachable',
+  title: 'Database unreachable',
+  error: e,
+  stackTrace: st,
+  properties: {'host': dbHost},
+);
+```
+
+---
+
+### `dispose()`
+
+Releases resources held by the underlying transport. Call this when the logger is no longer needed, for example during app teardown.
+
+```dart
+Future<void> dispose()
+```
+
+```dart
+await logger.dispose();
+```
+
+<Note>
+  After calling `dispose()`, the underlying transport may reject further send attempts.
+  Avoid logging after disposal.
+</Note>
+
+---
+
+## Filtering behaviour
+
+`track()` performs an early return when either condition is true:
+
+- `config.enabled` is `false`
+- `level < config.minimumLevel`
+
+No [`LogEvent`](/api/log-event) is created and no transport call is made in either case.
+
+```dart
+// Dropped — level debug(0) < minimumLevel warning(2)
+final config = PulseConfig(
+  environment: 'production',
+  appName: 'Checkout',
+  minimumLevel: LogLevel.warning,
+);
+await logger.debug(event: 'cache_hit', title: 'Cache hit'); // no-op
+```
+
+See [`LogLevel`](/api/log-level) for a full explanation of the severity comparison operators.
+
+---
+
+## Property pipeline
+
+Before a `LogEvent` is created, properties go through this pipeline:
+
+1. `config.defaultProperties` are merged with the call-site `properties` (call-site values win on conflict).
+2. `config.appVersion` and `config.buildNumber` are injected as `app_version` and `build_number` when set.
+3. The merged map is sanitized by `DataSanitizer`, which redacts values for keys in `config.sensitiveKeys`.
+
+See [sanitization](/guides/security) for the full list of built-in sensitive keys.
+
+---
+
+## Error handling
+
+When a transport throws during delivery, `PulseLogger` catches the error and:
+
+1. Calls `onError` if one was provided.
+2. Rethrows only when `config.silentFailures` is `false`.
+
+```dart
+final logger = PulseLogger(
+  config: PulseConfig(
+    environment: 'production',
+    appName: 'Checkout',
+    silentFailures: false, // rethrow transport errors
+  ),
+  transport: SlackTransport(webhookUrl: webhookUrl),
+  onError: (err, st) => print('Transport error: $err'),
+);
+```
+
+See [error handling](/guides/error-handling) for recommended patterns.

@@ -1,0 +1,67 @@
+---
+title: "Transport — the abstract event delivery interface"
+description: "Abstract base class that all pulse_logger transports implement. Defines the two-method contract for sending events and releasing resources."
+---
+
+`Transport` is the abstract base class that every transport in pulse_logger implements. It defines a minimal two-method contract — `send` for delivering a log event and `dispose` for releasing held resources — so that `PulseLogger` can work with any destination without knowing its I/O details.
+
+## Abstract class interface
+
+```dart
+abstract class Transport {
+  Future<void> send(LogEvent event);
+  Future<void> dispose() async {}
+}
+```
+
+### Methods
+
+<ResponseField name="send" type="Future<void>">
+  Delivers `event` to the destination represented by this transport. This method is abstract and must be implemented by every concrete transport. Implementations own all I/O details and error handling for their specific destination.
+</ResponseField>
+
+<ResponseField name="dispose" type="Future<void>">
+  Releases any resources held by this transport, such as HTTP clients or open file handles. The default implementation is a no-op. Override this method only when your transport holds long-lived resources that must be explicitly closed.
+</ResponseField>
+
+<Note>
+`PulseLogger` catches exceptions thrown by `send` and applies the `silentFailures` policy configured in `PulseConfig`. When `silentFailures` is `true` (the default), delivery errors are swallowed so a failing transport cannot crash your application. Set `silentFailures: false` during development to surface transport errors immediately.
+</Note>
+
+## Implementing a custom transport
+
+Extend `Transport` and implement `send`. Override `dispose` if your transport owns a resource that must be closed.
+
+```dart
+import 'package:pulse_logger/pulse_logger.dart';
+
+class FileTransport implements Transport {
+  FileTransport(this._sink);
+
+  final IOSink _sink;
+
+  @override
+  Future<void> send(LogEvent event) async {
+    _sink.writeln('${event.timestamp.toIso8601String()} ${event.level.name} ${event.event}');
+  }
+
+  @override
+  Future<void> dispose() async {
+    await _sink.flush();
+    await _sink.close();
+  }
+}
+```
+
+Wire your custom transport into `PulseLogger` the same way as a built-in transport:
+
+```dart
+final logger = PulseLogger(
+  config: PulseConfig(appName: 'MyApp', environment: 'production'),
+  transport: FileTransport(file.openWrite()),
+);
+```
+
+<Tip>
+For a step-by-step guide to building, testing, and registering a custom transport, see the [custom transports guide](/transports/custom).
+</Tip>

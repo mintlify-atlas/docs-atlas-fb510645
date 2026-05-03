@@ -1,0 +1,82 @@
+---
+title: "Installing pulse_logger in a Dart or Flutter project"
+description: "Add pulse_logger to pubspec.yaml, run dart pub get, and import the library. Zero production dependencies — requires Dart SDK 3.0.0 or higher."
+keywords: ["pulse_logger", "installation", "dart", "pubspec", "dependency", "setup"]
+---
+
+`pulse_logger` is a pure Dart package published on [pub.dev](https://pub.dev/packages/pulse_logger). It has no production dependencies — the Slack transport uses `dart:io`'s built-in `HttpClient` rather than any third-party HTTP package, so nothing is added to your dependency graph at runtime.
+
+## Add the dependency
+
+Add `pulse_logger` to the `dependencies` section of your `pubspec.yaml`:
+
+```yaml
+dependencies:
+  pulse_logger: ^0.1.1
+```
+
+The package requires Dart SDK `>=3.0.0 <4.0.0`:
+
+```yaml
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+```
+
+Then fetch the package:
+
+```bash
+dart pub get
+```
+
+## Import the library
+
+A single import exposes the full public API — `PulseLogger`, `PulseConfig`, `LogLevel`, `ConsoleTransport`, `SlackTransport`, `PulseMultiTransport`, `Transport`, and the supporting types:
+
+```dart
+import 'package:pulse_logger/pulse_logger.dart';
+```
+
+<Note>
+There is no Flutter-specific companion package yet. `pulse_logger` is a Dart-only package and works in any Dart environment that satisfies the SDK constraint.
+</Note>
+
+## Zero production dependencies
+
+`pulse_logger` ships with no runtime dependencies. The `pubspec.yaml` only lists `dev_dependencies` used for linting and testing:
+
+```yaml
+dev_dependencies:
+  lints: ^6.0.0
+  test: ^1.25.6
+```
+
+The Slack transport, which makes HTTP requests to the Slack Incoming Webhooks API, uses `dart:io`'s `HttpClient` directly. This was changed in version 0.1.1, which replaced a previous dependency on `package:http`.
+
+## Changelog summary
+
+**v0.1.1** (2026-05-03)
+- Replaced the `package:http` runtime dependency in `SlackTransport` with a `dart:io` `HttpClient` implementation, removing the only production dependency from the package.
+- Tightened publish readiness for pub.dev.
+
+**v0.1.0** (2026-05-02)
+- Initial public release with `PulseLogger`, `PulseConfig`, `LogLevel`, `LogEvent`, `Transport`, `ConsoleTransport`, `SlackTransport`, `SlackPayloadBuilder`, and `PulseMultiTransport`.
+- Built-in sensitive key sanitization, level filtering, silent failure handling, and multi-transport fan-out.
+
+<Tip>
+Because there are no production dependencies, `dart pub outdated` will only ever flag dev dependencies. You can audit your full dependency graph with confidence.
+</Tip>
+
+## Compatibility
+
+| Requirement | Value |
+|---|---|
+| Dart SDK | `>=3.0.0 <4.0.0` |
+| Flutter | Compatible (pure Dart, no Flutter-specific APIs) |
+| Flutter-specific package | Not yet available |
+| Production dependencies | None |
+
+`pulse_logger` works in any Dart environment including server-side scripts, CLI tools, and Flutter apps. A dedicated Flutter companion package with platform context helpers is on the roadmap but has not been released yet.
+
+## Next steps
+
+Once installed, head to the [quickstart](/quickstart) to create your first `PulseLogger` and send an event.

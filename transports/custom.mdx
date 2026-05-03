@@ -1,0 +1,139 @@
+---
+title: "Custom transports: implement the Transport interface"
+description: "Implement the Transport abstract class to deliver pulse_logger events to any destination — HTTP webhooks, files, databases, or third-party SDKs."
+---
+
+Every built-in transport in pulse_logger implements the same two-method `Transport` abstract class. You can route events to any destination by implementing that interface yourself. Your custom transport plugs directly into `PulseLogger` or `PulseMultiTransport` without any additional configuration.
+
+## The Transport interface
+
+```dart
+abstract class Transport {
+  /// Sends [event] to the destination represented by this transport.
+  Future<void> send(LogEvent event);
+
+  /// Releases resources held by this transport.
+  Future<void> dispose() async {}
+}
+```
+
+`send` is the only method you must implement. `dispose` has a default no-op body — only override it when your transport holds resources, such as an HTTP client, a file handle, or a database connection, that need to be released when the logger is disposed.
+
+## Available fields on `LogEvent`
+
+Inside `send`, the `LogEvent` parameter gives you everything pulse_logger collected about the event:
+
+| Field | Type | Description |
+|---|---|---|
+| `event` | `String` | Machine-readable event name, e.g. `payment_failed` |
+| `title` | `String` | Human-readable description |
+| `level` | `LogLevel` | Severity: debug, info, warning, error, or critical |
+| `environment` | `String` | Value from `PulseConfig.environment` |
+| `appName` | `String` | Value from `PulseConfig.appName` |
+| `sessionId` | `String?` | Optional session identifier |
+| `properties` | `Map<String, dynamic>` | Sanitized structured properties |
+| `error` | `Object?` | Optional caught error |
+| `stackTrace` | `StackTrace?` | Optional stack trace |
+| `timestamp` | `DateTime` | UTC time the event was created |
+
+See the [LogEvent API reference](/api/log-event) for full field documentation.
+
+## Example: HTTP webhook transport
+
+The following transport POSTs a JSON-encoded event body to a generic HTTP endpoint using `dart:io`'s `HttpClient`:
+
+```dart
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:pulse_logger/pulse_logger.dart';
+
+class WebhookTransport implements Transport {
+  WebhookTransport({required String url})
+      : _uri = Uri.parse(url),
+        _client = HttpClient();
+
+  final Uri _uri;
+  final HttpClient _client;
+
+  @override
+  Future<void> send(LogEvent event) async {
+    final payload = jsonEncode({
+      'event': event.event,
+      'title': event.title,
+      'level': event.level.name,
+      'environment': event.environment,
+      'appName': event.appName,
+      'timestamp': event.timestamp.toIso8601String(),
+      if (event.sessionId != null) 'sessionId': event.sessionId,
+      if (event.properties.isNotEmpty) 'properties': event.properties,
+      if (event.error != null) 'error': event.error.toString(),
+    });
+
+    final request = await _client.postUrl(_uri);
+    request.headers.set('content-type', 'application/json; charset=utf-8');
+    request.write(payload);
+    final response = await request.close();
+    await response.drain<void>();
+
+    if (response.statusCode < 200 || response.statusCode >= 300) {
+      throw Exception(
+        'WebhookTransport: unexpected status ${response.statusCode}',
+      );
+    }
+  }
+
+  @override
+  Future<void> dispose() async {
+    _client.close(force: true);
+  }
+}
+```
+
+## Using your custom transport
+
+Pass an instance of your transport to `PulseLogger` the same way you would use any built-in transport:
+
+```dart
+final logger = PulseLogger(
+  config: PulseConfig(
+    environment: 'production',
+    appName: 'Checkout App',
+    silentFailures: true,
+  ),
+  transport: WebhookTransport(url: 'https://ingest.example.com/events'),
+  onError: (error, stackTrace) {
+    // Handle delivery failures without breaking the app.
+  },
+);
+
+await logger.info(
+  event: 'order_placed',
+  title: 'Order placed',
+  properties: {'order_id': 'ord_123', 'total': 79.99},
+);
+
+await logger.dispose();
+```
+
+You can also combine your transport with built-in transports using `PulseLogger.multiChannel`:
+
+```dart
+final logger = PulseLogger.multiChannel(
+  config: PulseConfig(environment: 'production', appName: 'Checkout App'),
+  transports: [
+    const ConsoleTransport(useColor: false),
+    WebhookTransport(url: 'https://ingest.example.com/events'),
+  ],
+);
+```
+
+## Silent failure policy
+
+`PulseLogger` wraps every call to `transport.send` in a try/catch. When `PulseConfig.silentFailures` is `true` (the default), any exception your transport throws is caught and passed to the `onError` callback if one is provided. It is not re-thrown.
+
+Follow the same pattern in your implementation: let exceptions propagate naturally out of `send`. Do not swallow errors inside your transport — let `PulseLogger` handle them according to the caller's configuration.
+
+<Note>
+For tests, set `silentFailures: false` on `PulseConfig` so that any exception thrown by your custom transport surfaces immediately rather than being silently discarded.
+</Note>

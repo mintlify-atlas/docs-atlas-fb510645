@@ -1,0 +1,51 @@
+---
+title: "Transports: routing events to Console, Slack, and beyond"
+description: "Learn how pulse_logger transports abstract event delivery so you can route structured log events to the console, Slack, or any custom destination."
+---
+
+Transports are the delivery layer in pulse_logger. Every `PulseLogger` instance owns exactly one `Transport`, and that transport decides where events go — printed to the terminal, posted to a Slack channel, written to a file, or sent to any HTTP endpoint you choose. Because the public interface is a two-method abstract class, you can swap transports between environments, combine them with `PulseMultiTransport`, or implement your own without changing a line of logging code.
+
+## Available transports
+
+<CardGroup cols={2}>
+  <Card title="ConsoleTransport" icon="terminal" href="/transports/console">
+    Writes formatted, optionally color-coded events to `dart:developer.log`. Ideal for local development and CI pipelines.
+  </Card>
+  <Card title="SlackTransport" icon="slack" href="/transports/slack">
+    Posts rich Block Kit messages to a Slack Incoming Webhook. Designed for production alerting on warnings, errors, and critical events.
+  </Card>
+  <Card title="PulseMultiTransport" icon="share-nodes" href="/transports/multi-transport">
+    Fans out every event to a list of transports concurrently. Use it to combine Console and Slack delivery in a single logger.
+  </Card>
+  <Card title="Custom transports" icon="plug" href="/transports/custom">
+    Implement the `Transport` abstract class to deliver events to any destination — webhooks, files, databases, or third-party SDKs.
+  </Card>
+</CardGroup>
+
+## Built-in transports at a glance
+
+| Transport | Best for | Requires |
+|---|---|---|
+| `ConsoleTransport` | Local development, CI, debugging | Nothing — uses `dart:developer` |
+| `SlackTransport` | Production alerting, error monitoring | A Slack Incoming Webhook URL |
+| `PulseMultiTransport` | Sending events to multiple destinations simultaneously | Two or more configured transports |
+
+## The Transport interface
+
+All built-in and custom transports implement the same abstract class:
+
+```dart
+abstract class Transport {
+  /// Sends [event] to the destination represented by this transport.
+  Future<void> send(LogEvent event);
+
+  /// Releases resources held by this transport.
+  Future<void> dispose() async {}
+}
+```
+
+`send` is the only method you must implement. `dispose` has a default no-op body, so you only override it when your transport holds resources — such as an HTTP client — that need to be released.
+
+<Note>
+`PulseLogger.dispose()` delegates directly to its transport's `dispose()`. Always call it when your logger is no longer needed to avoid resource leaks in transports that manage I/O connections.
+</Note>

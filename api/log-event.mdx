@@ -1,0 +1,184 @@
+---
+title: "LogEvent — structured event model passed to transports"
+description: "Full API reference for LogEvent, the immutable structured data model built by PulseLogger after filtering and sanitization, then passed to each Transport."
+---
+
+`LogEvent` is the immutable data model that flows through the pulse_logger pipeline. `PulseLogger` constructs a `LogEvent` internally after filtering and sanitizing the call-site properties; you receive it in your [`Transport`](/api/transport) implementation's `send` method. You can also construct one directly when writing custom transports or tests.
+
+---
+
+## Factory constructor
+
+```dart
+factory LogEvent({
+  required String event,
+  required String title,
+  required LogLevel level,
+  required String environment,
+  required String appName,
+  DateTime? timestamp,
+  Map<String, dynamic> properties = const {},
+  Object? error,
+  StackTrace? stackTrace,
+  String? sessionId,
+})
+```
+
+<ParamField path="event" type="String" required>
+  Stable machine-readable event name used for programmatic filtering and
+  aggregation, such as `user_login_started` or `payment_failed`.
+</ParamField>
+
+<ParamField path="title" type="String" required>
+  Human-readable event title intended for transport formatters and notification
+  messages.
+</ParamField>
+
+<ParamField path="level" type="LogLevel" required>
+  Severity of the event. See [`LogLevel`](/api/log-level).
+</ParamField>
+
+<ParamField path="environment" type="String" required>
+  Environment label, such as `QA`, `staging`, or `production`. Sourced from
+  `PulseConfig.environment` when created by `PulseLogger`.
+</ParamField>
+
+<ParamField path="appName" type="String" required>
+  Application name displayed by transport formatters. Sourced from
+  `PulseConfig.appName`.
+</ParamField>
+
+<ParamField path="timestamp" type="DateTime?">
+  Explicit creation timestamp. When omitted, `DateTime.now()` is captured
+  and converted to UTC automatically. Always stored as UTC.
+</ParamField>
+
+<ParamField path="properties" type="Map<String, dynamic>" default="const {}">
+  Structured event metadata. Stored as `Map.unmodifiable`; the map cannot be
+  mutated after construction. When created by `PulseLogger`, properties have
+  already been merged and sanitized.
+</ParamField>
+
+<ParamField path="error" type="Object?">
+  Optional error object associated with the event. Present on `error` and
+  `critical` events when the caller passes one.
+</ParamField>
+
+<ParamField path="stackTrace" type="StackTrace?">
+  Optional stack trace associated with `error`.
+</ParamField>
+
+<ParamField path="sessionId" type="String?">
+  Optional session identifier used to correlate related events. Sourced from
+  `PulseConfig.sessionId` when created by `PulseLogger`.
+</ParamField>
+
+---
+
+## Fields
+
+All fields are `final`. `LogEvent` has no mutable state.
+
+<ResponseField name="event" type="String" required>
+  Stable machine-readable event name, such as `user_login_started`.
+</ResponseField>
+
+<ResponseField name="title" type="String" required>
+  Human-readable event title for transport formatters.
+</ResponseField>
+
+<ResponseField name="level" type="LogLevel" required>
+  Severity level for routing and filtering.
+</ResponseField>
+
+<ResponseField name="timestamp" type="DateTime" required>
+  UTC timestamp captured when the event was created. Always UTC — if a local
+  `DateTime` is passed to the constructor it is converted via `.toUtc()`.
+</ResponseField>
+
+<ResponseField name="properties" type="Map<String, dynamic>" required>
+  Structured event metadata. Stored as an unmodifiable map so transports
+  cannot accidentally alter it.
+</ResponseField>
+
+<ResponseField name="error" type="Object?">
+  Optional error object associated with the event.
+</ResponseField>
+
+<ResponseField name="stackTrace" type="StackTrace?">
+  Optional stack trace associated with `error`.
+</ResponseField>
+
+<ResponseField name="environment" type="String" required>
+  Environment label, such as `QA`, `staging`, or `production`.
+</ResponseField>
+
+<ResponseField name="appName" type="String" required>
+  Application name displayed by transports.
+</ResponseField>
+
+<ResponseField name="sessionId" type="String?">
+  Optional session identifier used to correlate related events.
+</ResponseField>
+
+---
+
+## Usage examples
+
+### Constructing a LogEvent directly (e.g. in tests)
+
+```dart
+final event = LogEvent(
+  event: 'payment_failed',
+  title: 'Payment failed',
+  level: LogLevel.error,
+  environment: 'QA',
+  appName: 'Checkout',
+  properties: {'order_id': 'ord_123'},
+);
+```
+
+### Constructing with an explicit timestamp
+
+```dart
+final event = LogEvent(
+  event: 'session_started',
+  title: 'Session started',
+  level: LogLevel.info,
+  environment: 'production',
+  appName: 'Checkout',
+  timestamp: DateTime.utc(2024, 6, 1, 12, 0, 0),
+);
+```
+
+### Accessing fields inside a Transport implementation
+
+```dart
+class PrintTransport implements Transport {
+  @override
+  Future<void> send(LogEvent event) async {
+    print('[${event.level.name}] ${event.timestamp.toIso8601String()} '
+          '${event.appName} — ${event.title}');
+    if (event.error != null) {
+      print('Error: ${event.error}');
+      print('Stack: ${event.stackTrace}');
+    }
+  }
+
+  @override
+  Future<void> dispose() async {}
+}
+```
+
+<Note>
+  `timestamp` is always UTC. When displaying it to users you should convert to
+  local time: `event.timestamp.toLocal()`.
+</Note>
+
+<Tip>
+  `properties` is unmodifiable. If your transport needs to add fields before
+  serialising, copy the map first:
+  `final merged = {...event.properties, 'transport_id': id};`
+</Tip>
+
+See [`Transport`](/api/transport) for the full interface that receives `LogEvent` instances, and [testing](/guides/testing) for patterns around constructing events in unit tests.

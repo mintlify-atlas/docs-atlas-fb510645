@@ -1,0 +1,89 @@
+---
+title: "ConsoleTransport: colored terminal and CI log delivery"
+description: "ConsoleTransport writes structured pulse_logger events to dart:developer.log with optional ANSI color-coding for terminals and plain output for CI."
+---
+
+`ConsoleTransport` is the standard transport for local development and CI pipelines. It formats each `LogEvent` into a human-readable string and delivers it through `dart:developer.log`, which surfaces in the Dart DevTools log view, `flutter logs`, and standard terminal output. No external dependencies, no configuration beyond an optional color toggle.
+
+## Constructor
+
+```dart
+const ConsoleTransport({bool useColor = true})
+```
+
+<ParamField path="useColor" type="bool" default="true">
+  When `true`, the level label is wrapped in ANSI escape codes for color-coded terminal output. Set to `false` in CI environments where ANSI codes would appear as raw escape sequences in build logs.
+</ParamField>
+
+## Output format
+
+Every event is formatted on a single header line followed by optional indented blocks for properties, errors, and stack traces:
+
+```
+<timestamp> <LEVEL> <event> - <title> [<environment> / <appName>] session=<sessionId>
+  {
+    "key": "value"
+  }
+  error: <error>
+  stackTrace: <stackTrace>
+```
+
+The `session=` segment is omitted when `PulseConfig.sessionId` is `null`. The properties, error, and stack trace blocks are omitted when those fields are absent from the event.
+
+### ANSI color mapping
+
+| Level | Color |
+|---|---|
+| `debug` | Gray (`\u001B[90m`) |
+| `info` | Blue (`\u001B[34m`) |
+| `warning` | Yellow (`\u001B[33m`) |
+| `error` | Red (`\u001B[31m`) |
+| `critical` | Magenta (`\u001B[35m`) |
+
+## Usage
+
+### Basic usage — colored terminal output
+
+```dart
+final logger = PulseLogger(
+  config: PulseConfig(
+    environment: 'local',
+    appName: 'Checkout App',
+  ),
+  transport: const ConsoleTransport(),
+);
+
+await logger.info(
+  event: 'user_login_started',
+  title: 'User login started',
+  properties: {'source': 'google'},
+);
+```
+
+### CI usage — plain output without ANSI codes
+
+```dart
+final logger = PulseLogger(
+  config: PulseConfig(
+    environment: 'ci',
+    appName: 'Checkout App',
+  ),
+  transport: const ConsoleTransport(useColor: false),
+);
+```
+
+<Tip>
+Set `useColor: false` whenever the consumer is a log aggregator, CI runner, or any environment that does not interpret ANSI escape codes. This keeps build logs clean and avoids garbled output in tools like GitHub Actions.
+</Tip>
+
+## The `format` method
+
+`ConsoleTransport` exposes the `format(LogEvent event)` method as part of its public API. It returns the fully formatted string that `send` passes to `dart:developer.log`, which makes it straightforward to test output in isolation:
+
+```dart
+final transport = const ConsoleTransport(useColor: false);
+final output = transport.format(event);
+expect(output, contains('user_login_started'));
+```
+
+This is the same string written to the log — no side effects, no I/O.

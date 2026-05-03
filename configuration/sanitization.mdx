@@ -1,0 +1,140 @@
+---
+title: 'Sanitization: automatic redaction of sensitive properties'
+description: 'How Pulse Logger redacts sensitive keys from event properties before transport delivery, the built-in key list, and adding custom keys via PulseConfig.'
+---
+
+Pulse Logger automatically sanitizes event properties before they reach any transport. Every time `PulseLogger` dispatches an event it passes the merged property map through a redaction pipeline that replaces the values of sensitive keys with the string `'[REDACTED]'`. This happens inside the logger itself — transports only ever see the sanitized copy and have no access to the original values.
+
+## Built-in sensitive keys
+
+The following keys are redacted by default in every Pulse Logger instance. Matching is **case-insensitive**, so `Token`, `TOKEN`, and `token` are all caught.
+
+| Key | Key | Key |
+|---|---|---|
+| `token` | `authorization` | `credential` |
+| `access_token` | `password` | `card_number` |
+| `refresh_token` | `secret` | `cvv` |
+| | `webhook` | `api_key` |
+| | | `private_key` |
+
+These map to `DataSanitizer.defaultSensitiveKeys` in the source:
+
+```dart
+static const List<String> defaultSensitiveKeys = <String>[
+  'token',
+  'access_token',
+  'refresh_token',
+  'authorization',
+  'password',
+  'secret',
+  'webhook',
+  'credential',
+  'card_number',
+  'cvv',
+  'api_key',
+  'private_key',
+];
+```
+
+## Redacted value marker
+
+When a key matches, its value is replaced with the constant string `'[REDACTED]'`:
+
+```dart
+static const String redactedValue = '[REDACTED]';
+```
+
+This applies regardless of the original value's type — strings, numbers, booleans, and nested objects are all replaced by the same marker when their parent key is sensitive.
+
+## Recursive sanitization
+
+The sanitizer traverses nested `Map` and `List` values recursively. Every map inside a property — no matter how deeply nested — is checked against the full sensitive key set. Lists of maps are also walked entry by entry.
+
+```dart
+// Input — nested map contains a sensitive key
+final properties = {
+  'user': {
+    'id': 'usr_123',
+    'token': 'eyJhbGciOiJIUzI1NiJ9...',
+  },
+  'items': [
+    {'sku': 'ABC', 'api_key': 'sk_live_...'},
+    {'sku': 'DEF', 'quantity': 2},
+  ],
+};
+
+// After sanitization — sensitive values replaced at every nesting level
+// {
+//   'user': {
+//     'id': 'usr_123',
+//     'token': '[REDACTED]',
+//   },
+//   'items': [
+//     {'sku': 'ABC', 'api_key': '[REDACTED]'},
+//     {'sku': 'DEF', 'quantity': 2},
+//   ],
+// }
+```
+
+## Adding custom sensitive keys
+
+Pass additional keys via `PulseConfig.sensitiveKeys`. They are merged with the built-in list — you cannot remove built-in keys, only extend them.
+
+```dart
+final config = PulseConfig(
+  environment: 'production',
+  appName: 'Checkout App',
+  sensitiveKeys: ['email', 'phone', 'national_id'],
+);
+```
+
+Any property key matching `email`, `phone`, or `national_id` (case-insensitive) will be redacted in every event logged by this instance, in addition to all built-in keys.
+
+## Example: custom key redaction in practice
+
+```dart
+final config = PulseConfig(
+  environment: 'QA',
+  appName: 'Checkout App',
+  sensitiveKeys: ['email'],
+);
+
+final logger = PulseLogger(
+  config: config,
+  transport: const ConsoleTransport(),
+);
+
+// The 'email' value is redacted before the transport sees it
+await logger.info(
+  event: 'user_profile_loaded',
+  title: 'User profile loaded',
+  properties: {
+    'user_id': 'usr_456',
+    'email': 'alice@example.com', // → '[REDACTED]'
+    'plan': 'pro',
+  },
+);
+
+// Transport receives:
+// {
+//   'user_id': 'usr_456',
+//   'email': '[REDACTED]',
+//   'plan': 'pro',
+// }
+```
+
+<Note>
+  `DataSanitizer` is an internal implementation detail. You do not import or instantiate it directly. Configure redaction behavior exclusively through `PulseConfig.sensitiveKeys`.
+</Note>
+
+<Warning>
+  Do not embed Slack Incoming Webhook URLs directly in Flutter or other mobile app binaries. A webhook URL shipped inside a public app can be extracted from the compiled binary by a motivated user. Sanitization protects event *properties* — it does not protect secrets that are compiled into the app itself.
+
+  For sensitive production use, proxy events through your own backend:
+
+  ```text
+  Mobile app → your backend/serverless proxy → Slack Incoming Webhook
+  ```
+
+  Your proxy can enforce authentication, rate limits, payload validation, and webhook rotation without ever exposing the Slack URL to clients.
+</Warning>

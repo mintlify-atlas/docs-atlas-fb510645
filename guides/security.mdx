@@ -1,0 +1,119 @@
+---
+title: "Security: sanitization and Slack webhook best practices"
+description: "Understand how pulse_logger handles sensitive data through automatic redaction, custom key rules, and safe Slack webhook architecture."
+---
+
+Two security concerns apply to most pulse_logger integrations: sensitive values appearing in event properties, and Slack webhook URLs being embedded in mobile binaries. This guide covers both, along with level filtering as a lightweight data minimization strategy.
+
+## Data sanitization
+
+pulse_logger sanitizes every event's properties before they reach any transport. Sanitization is performed by `DataSanitizer`, which replaces the value of any recognized sensitive key with the string `[REDACTED]`.
+
+### Built-in sensitive keys
+
+The following keys are redacted automatically, regardless of what you configure:
+
+- `token`
+- `access_token`
+- `refresh_token`
+- `authorization`
+- `password`
+- `secret`
+- `webhook`
+- `credential`
+- `card_number`
+- `cvv`
+- `api_key`
+- `private_key`
+
+### Adding custom sensitive keys
+
+Pass additional keys through `PulseConfig.sensitiveKeys`. They are merged with the built-in list at construction time:
+
+```dart
+final config = PulseConfig(
+  environment: 'production',
+  appName: 'Checkout App',
+  sensitiveKeys: ['email', 'phone'],
+);
+```
+
+With this configuration, any property named `email` or `phone` — at any depth in the event properties map — will be replaced with `[REDACTED]` before the event is delivered.
+
+<Note>
+Key matching is **case-insensitive**. A property named `Email`, `EMAIL`, or `email` all match the same rule. Sanitization is also **recursive**: nested maps and lists of maps are walked and sanitized depth-first.
+</Note>
+
+### What sanitization does not cover
+
+Sanitization operates on structured event properties only. It does not inspect or redact:
+
+- The `event` or `title` strings — avoid putting sensitive values there.
+- The `error` object attached to error/critical events.
+- Transport-level payloads after they leave the SDK (e.g., Slack message text assembled by `SlackPayloadBuilder`).
+
+Keep sensitive values out of event names and titles, and review your `defaultProperties` to ensure they don't include credentials.
+
+## Slack webhook URL in mobile apps
+
+<Warning>
+Do not embed Slack Incoming Webhook URLs directly in Flutter or other mobile app binaries. Webhook URLs shipped inside a public app can be extracted from the binary by a motivated user, giving them the ability to post arbitrary messages to your Slack channels.
+</Warning>
+
+`webhookUrl` lives on `SlackTransport` rather than `PulseConfig` by design — it keeps channel-specific secrets at the transport boundary and makes it easier to swap or rotate them. However, that boundary does not protect you if the URL is compiled into a mobile binary.
+
+### Recommended architecture for mobile
+
+Instead of calling the Slack webhook directly from the app, route events through a backend or serverless proxy you control:
+
+```text
+Flutter app → your backend / serverless function → Slack Incoming Webhook
+```
+
+Your proxy can enforce:
+
+- **Authentication** — verify that the caller is your app, not an attacker replaying extracted requests.
+- **Rate limits** — prevent abuse if the webhook URL or proxy endpoint is discovered.
+- **Payload validation** — reject malformed or oversized payloads before they reach Slack.
+- **Environment rules** — block events from unofficial builds or unexpected environments.
+- **Webhook rotation** — rotate the Slack webhook URL without shipping a new app version.
+
+On the client side, the `SlackTransport.webhookUrl` becomes the URL of your proxy, which carries no special Slack privileges on its own.
+
+## Level filtering as a data minimization strategy
+
+Sending fewer events is another way to reduce exposure. Use `PulseConfig.minimumLevel` to drop low-severity events in environments where you don't need them:
+
+<Tabs>
+  <Tab title="Development">
+    ```dart
+    final config = PulseConfig(
+      environment: 'development',
+      appName: 'Checkout App',
+      minimumLevel: LogLevel.debug, // Capture everything locally
+    );
+    ```
+  </Tab>
+  <Tab title="Production">
+    ```dart
+    final config = PulseConfig(
+      environment: 'production',
+      appName: 'Checkout App',
+      minimumLevel: LogLevel.warning, // Only warnings and above reach Slack
+    );
+    ```
+  </Tab>
+</Tabs>
+
+Events below the `minimumLevel` are dropped inside `PulseLogger.track` before any sanitization or transport call occurs — they never leave the device. In production, setting `minimumLevel` to `LogLevel.warning` or `LogLevel.error` keeps debug-level diagnostic data (which may include more context) out of your transport destinations.
+
+<Info>
+The `enabled` flag on `PulseConfig` provides a coarser switch: set `enabled: false` to disable all event delivery entirely, for example in CI environments or during tests that don't need real transport calls.
+</Info>
+
+## Related pages
+
+- [Sanitization configuration](/configuration/sanitization)
+- [Log levels](/configuration/log-levels)
+- [PulseConfig reference](/api/pulse-config)
+- [SlackTransport reference](/api/slack-transport)

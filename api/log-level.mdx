@@ -1,0 +1,176 @@
+---
+title: "LogLevel — five-value severity enum with comparators"
+description: "Complete reference for the LogLevel enum: all five severity values, numeric comparisons, and how minimumLevel filtering uses them at runtime."
+---
+
+`LogLevel` is a Dart enum that assigns a numeric severity to each log category. `PulseLogger` uses `LogLevel` to decide whether an event should be emitted at all, and transports can use it to apply their own routing logic. The enum exposes four comparison operators so severity comparisons read naturally in code.
+
+---
+
+## Enum values
+
+Each value carries a `severity` integer. Higher numbers mean greater severity.
+
+| Value | Severity | Description |
+|-------|----------|-------------|
+| `debug` | `0` | Verbose diagnostic events useful during development. |
+| `info` | `1` | Normal operational events that confirm expected progress. |
+| `warning` | `2` | Recoverable problems or unusual states that deserve attention. |
+| `error` | `3` | Failed operations that should be investigated. |
+| `critical` | `4` | High-impact failures that may require immediate action. |
+
+```dart
+LogLevel.debug.severity    // 0
+LogLevel.info.severity     // 1
+LogLevel.warning.severity  // 2
+LogLevel.error.severity    // 3
+LogLevel.critical.severity // 4
+```
+
+---
+
+## `severity` field
+
+```dart
+final int severity;
+```
+
+The numeric value used for all comparisons. Accessed via `level.severity` when you need the raw integer, for example when serialising an event.
+
+```dart
+final level = LogLevel.error;
+print(level.severity); // 3
+```
+
+---
+
+## Comparison operators
+
+`LogLevel` overrides four relational operators so you can compare levels directly without referencing `.severity` manually.
+
+### `<` — less than
+
+```dart
+bool operator <(LogLevel other) => severity < other.severity;
+```
+
+Returns `true` when this level is less severe than `other`.
+
+```dart
+LogLevel.debug < LogLevel.warning  // true
+LogLevel.error < LogLevel.info     // false
+```
+
+### `<=` — less than or equal
+
+```dart
+bool operator <=(LogLevel other) => severity <= other.severity;
+```
+
+Returns `true` when this level is less than or equal to `other`.
+
+```dart
+LogLevel.warning <= LogLevel.warning  // true
+LogLevel.info <= LogLevel.error       // true
+```
+
+### `>` — greater than
+
+```dart
+bool operator >(LogLevel other) => severity > other.severity;
+```
+
+Returns `true` when this level is more severe than `other`.
+
+```dart
+LogLevel.critical > LogLevel.error  // true
+LogLevel.info > LogLevel.warning    // false
+```
+
+### `>=` — greater than or equal
+
+```dart
+bool operator >=(LogLevel other) => severity >= other.severity;
+```
+
+Returns `true` when this level is greater than or equal to `other`.
+
+```dart
+LogLevel.error >= LogLevel.warning  // true
+LogLevel.error >= LogLevel.error    // true
+LogLevel.info >= LogLevel.critical  // false
+```
+
+---
+
+## How `minimumLevel` filtering works
+
+`PulseLogger.track()` performs this check before creating a `LogEvent`:
+
+```dart
+if (!config.enabled || level < config.minimumLevel) {
+  return;
+}
+```
+
+When `level < config.minimumLevel` evaluates to `true`, the event is silently dropped — no `LogEvent` is created and no transport call is made.
+
+### Example: production noise reduction
+
+```dart
+final config = PulseConfig(
+  environment: 'production',
+  appName: 'Checkout',
+  minimumLevel: LogLevel.warning, // severity 2
+);
+
+// Dropped: debug(0) < warning(2)
+await logger.debug(event: 'cache_hit', title: 'Cache hit');
+
+// Dropped: info(1) < warning(2)
+await logger.info(event: 'user_login_started', title: 'User login started');
+
+// Emitted: warning(2) >= warning(2)
+await logger.warning(event: 'rate_limit_approaching', title: 'Rate limit approaching');
+
+// Emitted: error(3) >= warning(2)
+await logger.error(event: 'payment_failed', title: 'Payment failed');
+```
+
+### Example: capturing all levels during development
+
+```dart
+final config = PulseConfig(
+  environment: 'development',
+  appName: 'Checkout',
+  minimumLevel: LogLevel.debug, // the default — nothing is filtered
+);
+```
+
+<Tip>
+  `LogLevel.debug` is the default `minimumLevel`, so every event is emitted
+  unless you explicitly raise the threshold.
+</Tip>
+
+---
+
+## Transport-level routing
+
+Transports can apply their own level checks independent of `config.minimumLevel`. Because `LogLevel` supports `>=`, routing conditions read clearly:
+
+```dart
+class SlackCriticalTransport implements Transport {
+  @override
+  Future<void> send(LogEvent event) async {
+    if (event.level >= LogLevel.error) {
+      // Only post errors and critical events to Slack
+      await _postToSlack(event);
+    }
+  }
+
+  @override
+  Future<void> dispose() async {}
+}
+```
+
+See [`PulseConfig`](/api/pulse-config) for the `minimumLevel` constructor parameter, and [log levels](/configuration/log-levels) for a guide on choosing the right threshold per environment.

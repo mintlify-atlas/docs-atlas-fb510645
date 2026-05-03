@@ -1,0 +1,112 @@
+---
+title: "ConsoleTransport: format, color, and dart:developer.log"
+description: "Full API reference for ConsoleTransport: constructor, format method, ANSI color mapping per level, and dart:developer.log output for local development."
+---
+
+`ConsoleTransport` is a local development transport that formats each `LogEvent` into a human-readable string and writes it using `dart:developer.log`. It supports optional ANSI color coding per severity level so events stand out at a glance in terminals and the Dart DevTools log view.
+
+## Constructor
+
+```dart
+const ConsoleTransport({bool useColor = true})
+```
+
+<ParamField path="useColor" type="bool" default="true">
+  When `true`, ANSI escape codes are prepended to the level label to colorize output. Set to `false` for environments that do not support ANSI sequences, such as some CI log viewers.
+</ParamField>
+
+## Fields
+
+<ResponseField name="useColor" type="bool">
+  Whether ANSI color codes are applied to the level label. Set once at construction time; reflects the value passed to the constructor.
+</ResponseField>
+
+## Methods
+
+<ResponseField name="format" type="String">
+  Formats `event` into the string that `send` will emit. Calling this method directly is useful when you want to capture the formatted output in tests without writing to the log.
+
+  **Signature:** `String format(LogEvent event)`
+
+  Output pattern:
+
+  ```
+  <timestamp> <LEVEL> <event> - <title> [<environment> / <appName>]
+  ```
+
+  When optional fields are present, additional content is appended:
+
+  - **sessionId** — appended inline as `session=<sessionId>`
+  - **properties** — printed on the next line as pretty-printed indented JSON
+  - **error** — printed on the next line as `  error: <error>`
+  - **stackTrace** — printed on the next line as `  stackTrace: <stackTrace>`
+</ResponseField>
+
+<ResponseField name="send" type="Future<void>">
+  Formats `event` using `format` and writes the result with `dart:developer.log` under the logger name `pulse_logger`. The `level` argument passed to `dart:developer.log` is set to `event.level.severity`, allowing DevTools to filter by severity. The raw `error` and `stackTrace` fields are forwarded as well.
+
+  **Signature:** `Future<void> send(LogEvent event)`
+</ResponseField>
+
+<ResponseField name="dispose" type="Future<void>">
+  No-op. `ConsoleTransport` holds no resources that require explicit release.
+
+  **Signature:** `Future<void> dispose()`
+</ResponseField>
+
+## Output format
+
+A formatted event looks like this:
+
+```
+2026-05-03T12:00:00.000Z INFO user_login_started - User login started [production / MyApp]
+```
+
+With an optional session and properties:
+
+```
+2026-05-03T12:00:00.000Z ERROR payment_failed - Payment failed [production / Checkout] session=abc123
+  {
+    "amount": 99.99,
+    "currency": "USD"
+  }
+  error: StripeException: card_declined
+  stackTrace: #0 checkout (checkout.dart:42)
+```
+
+## ANSI color codes
+
+When `useColor` is `true`, the level label is wrapped in the following ANSI escape codes:
+
+| Level | Color | Escape code |
+|---|---|---|
+| `debug` | Gray | `\u001B[90m` |
+| `info` | Blue | `\u001B[34m` |
+| `warning` | Yellow | `\u001B[33m` |
+| `error` | Red | `\u001B[31m` |
+| `critical` | Magenta | `\u001B[35m` |
+
+The reset sequence `\u001B[0m` is always appended after the label.
+
+<Note>
+Because `ConsoleTransport` uses `dart:developer.log`, output appears in the **Logs** tab of Dart DevTools rather than standard stdout. In Flutter run mode it also appears in the IDE's run console. For plain stdout output, implement a [custom transport](/transports/custom).
+</Note>
+
+## Usage example
+
+```dart
+import 'package:pulse_logger/pulse_logger.dart';
+
+final logger = PulseLogger(
+  config: PulseConfig(appName: 'MyApp', environment: 'development'),
+  transport: const ConsoleTransport(),
+);
+
+await logger.info(event: 'app_started', title: 'Application started');
+```
+
+Disable color for a CI environment:
+
+```dart
+final transport = ConsoleTransport(useColor: false);
+```

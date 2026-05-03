@@ -1,0 +1,110 @@
+---
+title: 'PulseConfig: immutable runtime configuration object'
+description: 'Complete reference for every PulseConfig constructor parameter, including defaults, types, and a full configuration example for Dart apps.'
+---
+
+`PulseConfig` is the immutable runtime configuration object shared by all Pulse Logger components. You construct it once, pass it to `PulseLogger`, and every transport and pipeline stage reads from it for the lifetime of the logger. Because all fields are `final`, configuration cannot drift at runtime — swap it out by creating a new `PulseLogger` instance if your needs change.
+
+## Constructor parameters
+
+<ParamField path="environment" type="string" required>
+  Environment label attached to every emitted event. Use a short, human-readable string such as `'QA'`, `'staging'`, or `'production'`. The value is forwarded verbatim on each `LogEvent` so you can filter by environment in downstream tooling.
+</ParamField>
+
+<ParamField path="appName" type="string" required>
+  Application name attached to every event. Identifies the source system in your log stream, especially useful when multiple apps route events to the same Slack channel or transport destination.
+</ParamField>
+
+<ParamField path="enabled" type="boolean" default="true">
+  Controls whether events are processed at all. When `false`, every call to `track`, `debug`, `info`, `warning`, `error`, and `critical` returns immediately without building or dispatching a `LogEvent`. Use this to disable logging wholesale in CI or test environments without removing logger calls from your code.
+</ParamField>
+
+<ParamField path="silentFailures" type="boolean" default="true">
+  When `true`, transport errors are swallowed after invoking the optional `PulseLogger.onError` callback. This is the production-safe default — a broken Slack webhook will never surface as an unhandled exception in your app. Set to `false` in tests or local tooling when you want failures to throw.
+</ParamField>
+
+<ParamField path="includePlatformContext" type="boolean" default="true">
+  Reserved for future use. Intended to gate collection of platform context such as device or OS metadata. The current `0.1.x` pipeline does not yet collect or inject platform context, so this field has no runtime effect today.
+</ParamField>
+
+<ParamField path="timeout" type="Duration" default="Duration(seconds: 5)">
+  A timeout budget available to transports that choose to read from the config. Note that the built-in `SlackTransport` manages its own `timeout` parameter independently and does not read from this field. This field is reserved for custom transports or future built-in transport updates.
+</ParamField>
+
+<ParamField path="minimumLevel" type="LogLevel" default="LogLevel.debug">
+  The lowest `LogLevel` that will be emitted. Any event with a severity below `minimumLevel` is silently dropped before it reaches the transport. Defaults to `LogLevel.debug` so nothing is filtered during development. Raise this to `LogLevel.warning` or higher in production to reduce transport volume. See [Log levels](/configuration/log-levels) for the full severity table.
+</ParamField>
+
+<ParamField path="defaultProperties" type="object" default="{}">
+  A `Map<String, dynamic>` merged into every event's properties before sanitization and transport delivery. Call-site properties take precedence — if the same key appears in both `defaultProperties` and the per-call `properties` map, the call-site value wins. The map is stored as an unmodifiable copy; mutations to the original source map after construction have no effect.
+</ParamField>
+
+<ParamField path="sensitiveKeys" type="string[]" default="[]">
+  Additional property keys to redact on top of the built-in list maintained by `DataSanitizer`. Matching is case-insensitive. Values for matching keys are replaced with `'[REDACTED]'` before any transport sees them. See [Sanitization](/configuration/sanitization) for the full built-in key list and recursive redaction behavior.
+</ParamField>
+
+<ParamField path="sessionId" type="string">
+  Optional session identifier forwarded on every `LogEvent`. Useful for correlating all events from a single user session in your log stream. Pass `null` (the default) to omit it.
+</ParamField>
+
+<ParamField path="appVersion" type="string">
+  Optional application version string. When provided, the pipeline appends it to every event's properties under the key `app_version`. Omitted when `null`.
+</ParamField>
+
+<ParamField path="buildNumber" type="string">
+  Optional build number string. When provided, the pipeline appends it to every event's properties under the key `build_number`. Omitted when `null`.
+</ParamField>
+
+## Full configuration example
+
+The snippet below shows every available parameter. In practice you will only set the fields that differ from the defaults shown in the comments.
+
+```dart
+import 'package:pulse_logger/pulse_logger.dart';
+
+final config = PulseConfig(
+  // Required
+  environment: 'production',
+  appName: 'Checkout App',
+
+  // Feature toggles (all default to true)
+  enabled: true,
+  silentFailures: true,
+  includePlatformContext: true,
+
+  // Transport budget
+  timeout: Duration(seconds: 5),
+
+  // Level filtering — raise in production to reduce noise
+  minimumLevel: LogLevel.warning,
+
+  // Merged into every event; call-site properties take precedence
+  defaultProperties: {
+    'team': 'mobile',
+    'region': 'us-east-1',
+  },
+
+  // Keys to redact in addition to the built-in list
+  sensitiveKeys: ['email', 'phone'],
+
+  // Optional event metadata
+  sessionId: 'session-abc123',
+  appVersion: '2.4.0',
+  buildNumber: '317',
+);
+
+final logger = PulseLogger(
+  config: config,
+  transport: SlackTransport(
+    webhookUrl: 'https://hooks.slack.com/services/...',
+  ),
+);
+```
+
+<Note>
+  `webhookUrl` belongs to `SlackTransport`, not `PulseConfig`. This is intentional — channel-specific secrets live at the transport boundary so they can be rotated or swapped independently of shared configuration.
+</Note>
+
+<Tip>
+  Use `defaultProperties` to stamp every event with team ownership or release metadata. Fields like `'team': 'payments'`, `'region': 'eu-west-1'`, or `'release_channel': 'stable'` make it far easier to filter and triage events across multiple apps sharing a single Slack channel.
+</Tip>

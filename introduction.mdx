@@ -1,0 +1,70 @@
+---
+title: "pulse_logger — Dart operational event logging SDK"
+description: "pulse_logger is a Dart-first SDK for structured operational event logging with sanitization, level filtering, and transport routing to Console and Slack."
+keywords: ["pulse_logger", "dart", "logging", "operational events", "slack", "observability"]
+---
+
+`pulse_logger` is a Dart-first SDK for sending named, structured events from your application to transports such as the console or Slack. It is built around a small, predictable API — `logger.info(...)`, `logger.error(...)`, and so on — and handles sensitive key sanitization and level filtering before any event leaves your app.
+
+## What pulse_logger is for
+
+`pulse_logger` is designed for **operational event logging**: capturing meaningful moments in your application's lifecycle — a login attempt, a checkout retry, a payment failure — and routing them to the right destination at the right severity.
+
+It is useful when you need:
+
+- Named events with structured metadata attached (`properties: {'gateway': 'stripe', 'amount': 49.99}`)
+- Severity-based filtering so only events above a threshold reach a transport (`minimumLevel: LogLevel.warning`)
+- Event delivery to Slack Incoming Webhooks for real-time alerting in QA or production
+- Multi-channel fan-out so the same event goes to both the console and Slack simultaneously
+- Automatic redaction of sensitive keys like `password`, `api_key`, or any custom keys you define
+
+It is **not** a log formatter for structured stdout output, a crash reporter, or an analytics ingestion pipeline.
+
+## How it differs from package:logger
+
+[`package:logger`](https://pub.dev/packages/logger) is designed for local log formatting — printing colorized, structured output to the console during development. It is excellent at that job.
+
+`pulse_logger` focuses on a different problem: **operational event delivery**. Where `package:logger` produces formatted text, `pulse_logger` routes named events to destinations. The two key differences are:
+
+| | `package:logger` | `pulse_logger` |
+|---|---|---|
+| Primary goal | Format and print log output | Route operational events to transports |
+| Destinations | Console output | Console, Slack, custom transports |
+| Event model | Log lines with severity | Named events with structured properties |
+| Sanitization | Not included | Built-in sensitive key redaction |
+| Slack delivery | Not included | `SlackTransport` built in |
+
+## Core concepts
+
+**`PulseLogger` facade**
+The entry point for all logging. You construct one instance with a `PulseConfig` and a `Transport`, then call `logger.info(...)`, `logger.warning(...)`, `logger.error(...)`, and so on throughout your app. Call `logger.dispose()` when the logger is no longer needed to release transport resources.
+
+**Transports**
+A transport is the delivery mechanism for events. `ConsoleTransport` prints events to stdout during development. `SlackTransport` posts events to a Slack Incoming Webhook. `PulseMultiTransport` fans a single event out to multiple transports simultaneously. You can also implement the `Transport` abstract class to deliver events anywhere.
+
+**Log levels**
+Five levels are available in ascending severity order: `debug`, `info`, `warning`, `error`, and `critical`. Setting `minimumLevel` on `PulseConfig` prevents events below that threshold from ever reaching the transport.
+
+**Sanitization**
+Before delivery, `pulse_logger` redacts values for a built-in set of sensitive keys (`password`, `api_key`, `token`, `authorization`, and more) as well as any additional keys you specify via `PulseConfig.sensitiveKeys`. Redaction is case-insensitive and applies recursively to nested maps and lists.
+
+<Note>
+Sanitization reduces accidental exposure of credentials in event payloads. It does not make it safe to ship Slack webhook URLs inside a mobile binary. See the [security guide](/guides/security) for the recommended proxy architecture.
+</Note>
+
+## Where to go next
+
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Create your first logger and send an event in under five minutes.
+  </Card>
+  <Card title="Transports overview" icon="arrow-right-arrow-left" href="/transports/overview">
+    Learn how Console, Slack, and multi-transport delivery work.
+  </Card>
+  <Card title="PulseConfig reference" icon="sliders" href="/configuration/pulse-config">
+    Explore all configuration options, defaults, and timeout behavior.
+  </Card>
+  <Card title="Security guide" icon="shield" href="/guides/security">
+    Best practices for webhook secrets and mobile app deployments.
+  </Card>
+</CardGroup>

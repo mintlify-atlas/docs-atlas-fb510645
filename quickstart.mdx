@@ -1,81 +1,215 @@
 ---
-title: "Quickstart"
-description: "Start building awesome documentation in minutes"
-icon: 'rocket'
+title: "Quickstart: send your first event with pulse_logger"
+description: "Add pulse_logger to a Dart project, create a PulseLogger with ConsoleTransport or SlackTransport, and send a structured event in minutes."
+keywords: ["pulse_logger", "quickstart", "dart", "console transport", "slack transport", "getting started"]
 ---
 
-## Get started in three steps
+This guide walks you through adding `pulse_logger` to a Dart project, constructing a `PulseLogger`, and sending your first event. The whole setup takes a few minutes and has no production dependencies beyond the Dart SDK.
 
-Get your documentation site running locally and make your first customization.
+## Console transport
 
-### Step 1: Set up your local environment
+<Steps>
+  <Step title="Add the dependency">
+    Add `pulse_logger` to `pubspec.yaml`:
 
-<AccordionGroup>
-  <Accordion icon="copy" title="Clone your docs locally">
-    During the onboarding process, you created a GitHub repository with your docs content if you didn't already have one. You can find a link to this repository in your [dashboard](https://dashboard.mintlify.com).
-    
-    To clone the repository locally so that you can make and preview changes to your docs, follow the [Cloning a repository](https://docs.github.com/en/repositories/creating-and-managing-repositories/cloning-a-repository) guide in the GitHub docs.
-  </Accordion>
-  <Accordion icon="rectangle-terminal" title="Start the preview server">
-    1. Install the Mintlify CLI: `npm i -g mint`
-    2. Navigate to your docs directory and run: `mint dev`
-    3. Open `http://localhost:3000` to see your docs live!
-    
-    <Tip>Your preview updates automatically as you edit files.</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```yaml
+    dependencies:
+      pulse_logger: ^0.1.1
+    ```
 
-### Step 2: Deploy your changes
+    Then fetch packages:
 
-<AccordionGroup>
-  <Accordion icon="github" title="Install our GitHub app">
-    Install the Mintlify GitHub app from your [dashboard](https://dashboard.mintlify.com/settings/organization/github-app).
-    
-    Our GitHub app automatically deploys your changes to your docs site, so you don't need to manage deployments yourself.
-</Accordion>
-<Accordion icon="palette" title="Update your site name and colors">
-    For a first change, let's update the name and colors of your docs site.
+    ```bash
+    dart pub get
+    ```
+  </Step>
 
-    1. Open `docs.json` in your editor.
-    2. Change the `"name"` field to your project name.
-    3. Update the `"colors"` to match your brand.
-    4. Save and see your changes instantly at `http://localhost:3000`.
+  <Step title="Import the package">
+    Add a single import at the top of your Dart file:
 
-    <Tip>Try changing the primary color to see an immediate difference!</Tip>
-  </Accordion>
-</AccordionGroup>
+    ```dart
+    import 'package:pulse_logger/pulse_logger.dart';
+    ```
+  </Step>
 
-### Step 3: Go live
+  <Step title="Create a PulseLogger with ConsoleTransport">
+    Construct a `PulseConfig` with your environment and app name, then pass it to `PulseLogger` alongside a `ConsoleTransport`:
 
-<Accordion icon="rocket" title="Publish your docs">
-  1. Commit and push your changes.
-  2. Your docs will update and be live in moments!
-</Accordion>
+    ```dart
+    final logger = PulseLogger(
+      config: PulseConfig(
+        environment: 'QA',
+        appName: 'Checkout App',
+      ),
+      transport: const ConsoleTransport(),
+    );
+    ```
 
-## Next steps
+    `PulseConfig` requires `environment` and `appName`. All other fields have sensible defaults — logging is enabled, failures are silent, and all levels from `debug` upward are emitted.
+  </Step>
 
-Now that you have your docs running, explore these key features:
+  <Step title="Log your first event">
+    Call any of the level-specific methods with a machine-readable `event` name and a human-readable `title`. Use `properties` to attach structured metadata:
 
-<CardGroup cols={2}>
+    ```dart
+    await logger.info(
+      event: 'user_login_started',
+      title: 'User login started',
+      properties: {
+        'source': 'google',
+      },
+    );
+    ```
 
-<Card title="Write Content" icon="pen-to-square" href="/essentials/markdown">
-  Learn MDX syntax and start writing your documentation.
-</Card>
+    For error events, pass the caught exception and stack trace:
 
-<Card title="Customize style" icon="palette" href="/essentials/settings">
-  Make your docs match your brand perfectly.
-</Card>
+    ```dart
+    try {
+      throw StateError('Payment gateway rejected the request');
+    } on Object catch (error, stackTrace) {
+      await logger.error(
+        event: 'payment_failed',
+        title: 'Payment failed',
+        error: error,
+        stackTrace: stackTrace,
+        properties: {
+          'gateway': 'stripe',
+          'amount': 49.99,
+        },
+      );
+    }
+    ```
+  </Step>
 
-<Card title="Add code examples" icon="square-code" href="/essentials/code">
-  Include syntax-highlighted code blocks.
-</Card>
+  <Step title="Dispose the logger">
+    Call `dispose()` when the logger is no longer needed. This releases resources held by the transport:
 
-<Card title="API documentation" icon="code" href="/api-reference/introduction">
-  Auto-generate API docs from OpenAPI specs.
-</Card>
+    ```dart
+    await logger.dispose();
+    ```
+  </Step>
+</Steps>
 
-</CardGroup>
+### Minimal working example
 
-<Note>
-  **Need help?** See our [full documentation](https://mintlify.com/docs) or join our [community](https://mintlify.com/community).
-</Note>
+The following is a complete, runnable program based on `example/example.dart`:
+
+```dart
+import 'package:pulse_logger/pulse_logger.dart';
+
+Future<void> main() async {
+  final logger = PulseLogger(
+    config: PulseConfig(
+      environment: 'QA',
+      appName: 'Checkout App',
+      minimumLevel: LogLevel.debug,
+      defaultProperties: const <String, dynamic>{
+        'team': 'mobile',
+      },
+      sensitiveKeys: const <String>['email'],
+      sessionId: 'session-123',
+      appVersion: '0.1.1',
+    ),
+    transport: const ConsoleTransport(),
+  );
+
+  await logger.info(
+    event: 'user_login_started',
+    title: 'User login started',
+    properties: const <String, dynamic>{
+      'source': 'google',
+      'email': 'person@example.com',
+    },
+  );
+
+  await logger.warning(
+    event: 'checkout_retry',
+    title: 'Checkout retry scheduled',
+    properties: const <String, dynamic>{
+      'attempt': 2,
+    },
+  );
+
+  await logger.dispose();
+}
+```
+
+<Tip>
+The `email` key is listed in `sensitiveKeys`, so its value is redacted before the event reaches the transport. The `ConsoleTransport` output will show a placeholder instead of the actual address.
+</Tip>
+
+## Slack transport
+
+To route events to Slack, replace `ConsoleTransport` with `SlackTransport` and provide your Slack Incoming Webhook URL:
+
+```dart
+final logger = PulseLogger(
+  config: PulseConfig(
+    environment: 'production',
+    appName: 'Checkout App',
+    minimumLevel: LogLevel.warning,
+  ),
+  transport: SlackTransport(
+    webhookUrl: 'https://hooks.slack.com/services/...',
+  ),
+);
+
+await logger.error(
+  event: 'payment_failed',
+  title: 'Payment failed',
+  error: error,
+  stackTrace: stackTrace,
+  properties: {
+    'gateway': 'stripe',
+    'amount': 49.99,
+  },
+);
+
+await logger.dispose();
+```
+
+Here `minimumLevel: LogLevel.warning` means `debug` and `info` events are discarded before they reach the transport. Only `warning`, `error`, and `critical` events are delivered to Slack.
+
+<Warning>
+Do not embed a Slack webhook URL directly in a Flutter or mobile binary intended for public distribution. A webhook URL in a compiled binary can be extracted. See the [security guide](/guides/security) for the recommended proxy approach.
+</Warning>
+
+### Multi-channel delivery
+
+To send the same event to both the console and Slack, use `PulseLogger.multiChannel`:
+
+```dart
+final logger = PulseLogger.multiChannel(
+  config: PulseConfig(
+    environment: 'QA',
+    appName: 'Checkout App',
+  ),
+  transports: [
+    const ConsoleTransport(),
+    SlackTransport(webhookUrl: webhookUrl),
+  ],
+  onError: (error, stackTrace) {
+    // Optional visibility into transport failures.
+  },
+);
+```
+
+## Level filtering
+
+`minimumLevel` on `PulseConfig` controls which events reach the transport. Events below the minimum are discarded immediately — no transport call is made.
+
+```dart
+PulseConfig(
+  environment: 'production',
+  appName: 'Checkout App',
+  minimumLevel: LogLevel.warning, // debug and info are dropped
+)
+```
+
+The available levels in ascending severity order are: `debug`, `info`, `warning`, `error`, `critical`.
+
+<Info>
+The default `minimumLevel` is `LogLevel.debug`, so all events are emitted unless you set a higher threshold.
+</Info>
+
+For the full list of configuration options — including `defaultProperties`, `sensitiveKeys`, `silentFailures`, `timeout`, and session/version metadata — see the [PulseConfig reference](/configuration/pulse-config).

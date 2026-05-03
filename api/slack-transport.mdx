@@ -1,0 +1,132 @@
+---
+title: "SlackTransport: Incoming Webhook delivery and exceptions"
+description: "Full API reference for SlackTransport: constructor params, webhookUrl, timeout, SlackTransportException fields, and injectable post function for testing."
+---
+
+`SlackTransport` sends log events to a Slack channel through a Slack Incoming Webhook. Each event is converted into a rich Block Kit payload by a `SlackPayloadBuilder` and delivered via an HTTP POST. The transport manages its own `HttpClient` and exposes a `timeout` so stalled webhook calls never block your application indefinitely.
+
+## Constructor
+
+```dart
+SlackTransport({
+  required String webhookUrl,
+  Duration timeout = const Duration(seconds: 5),
+  Future<({int statusCode, String body})> Function(
+    Uri url,
+    Map<String, String> headers,
+    String body,
+  )? post,
+  SlackPayloadBuilder? payloadBuilder,
+})
+```
+
+<ParamField path="webhookUrl" type="String" required>
+  The Slack Incoming Webhook URL. Parsed into a `Uri` at construction time and stored in the `webhookUrl` field. Obtain this URL from the Slack app configuration page for your workspace.
+</ParamField>
+
+<ParamField path="timeout" type="Duration" default="Duration(seconds: 5)">
+  Maximum time allowed for each webhook HTTP request. If the request exceeds this budget, a `SlackTransportException` is thrown with a timeout message.
+</ParamField>
+
+<ParamField path="post" type="Function?">
+  An optional function used to perform the HTTP POST. When provided, the internal `HttpClient` is not created and all HTTP calls are delegated to this function instead. Intended for dependency injection in tests.
+</ParamField>
+
+<ParamField path="payloadBuilder" type="SlackPayloadBuilder?">
+  The builder used to convert a `LogEvent` into a Slack Block Kit payload. Defaults to `const SlackPayloadBuilder()`. Supply a custom subclass to override formatting.
+</ParamField>
+
+## Fields
+
+<ResponseField name="webhookUrl" type="Uri">
+  The parsed webhook URL. Set from the `webhookUrl` string argument passed to the constructor.
+</ResponseField>
+
+<ResponseField name="timeout" type="Duration">
+  The per-request timeout used for all webhook HTTP calls.
+</ResponseField>
+
+## Methods
+
+<ResponseField name="send" type="Future<void>">
+  Builds a Slack payload for `event` using the configured `payloadBuilder`, then POSTs it to `webhookUrl`. Throws `SlackTransportException` if the HTTP status code is outside the 2xx range, if the request times out, or if any other I/O error occurs.
+
+  **Signature:** `Future<void> send(LogEvent event)`
+</ResponseField>
+
+<ResponseField name="dispose" type="Future<void>">
+  Closes the internal `HttpClient`. If a custom `post` function was injected, no client exists and this method is a no-op.
+
+  **Signature:** `Future<void> dispose()`
+</ResponseField>
+
+## SlackTransportException
+
+`SlackTransportException` is thrown by `send` when delivery fails.
+
+### Constructor
+
+```dart
+const SlackTransportException(String message, {Object? cause})
+```
+
+<ParamField path="message" type="String" required>
+  A human-readable description of what went wrong.
+</ParamField>
+
+<ParamField path="cause" type="Object?">
+  The underlying error, if any. Set to the raw exception for I/O failures, or to the HTTP response body for non-2xx responses.
+</ParamField>
+
+### Fields
+
+<ResponseField name="message" type="String">
+  Human-readable failure description.
+</ResponseField>
+
+<ResponseField name="cause" type="Object?">
+  Optional underlying error object.
+</ResponseField>
+
+### toString
+
+Returns `SlackTransportException: <message>` when `cause` is `null`, or `SlackTransportException: <message> (<cause>)` when a cause is present.
+
+## Usage example
+
+```dart
+import 'package:pulse_logger/pulse_logger.dart';
+
+final logger = PulseLogger(
+  config: PulseConfig(appName: 'Checkout', environment: 'production'),
+  transport: SlackTransport(
+    webhookUrl: 'https://hooks.slack.com/services/T000/B000/xxxx',
+    timeout: const Duration(seconds: 10),
+  ),
+);
+
+await logger.error(
+  event: 'payment_failed',
+  title: 'Payment failed',
+  error: exception,
+  stackTrace: stackTrace,
+);
+```
+
+Catching delivery errors explicitly:
+
+```dart
+try {
+  await transport.send(event);
+} on SlackTransportException catch (e) {
+  print(e); // SlackTransportException: Slack webhook returned HTTP 403.
+}
+```
+
+<Warning>
+Do not embed a Slack webhook URL directly in mobile app binaries. Webhook URLs grant anyone who holds them the ability to post to your Slack channel. Use a server-side proxy or restrict `SlackTransport` to server, CI, and desktop environments.
+</Warning>
+
+<Note>
+The `post` parameter exists solely for testing. Pass a stub function to simulate success or failure responses without making real HTTP calls. See the [testing guide](/guides/testing) for examples.
+</Note>

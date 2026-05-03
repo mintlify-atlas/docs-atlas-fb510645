@@ -1,0 +1,145 @@
+---
+title: "Handling transport failures in pulse_logger integrations"
+description: "Learn how pulse_logger isolates transport failures from your app using silent mode, onError callbacks, strict rethrow mode, and timeout configuration."
+---
+
+pulse_logger is designed to never crash your app when a transport fails. Network outages, misconfigured webhooks, and HTTP errors are all caught inside the SDK before they can propagate up your call stack. You control whether those failures are silently discarded, observed via a callback, or rethrown for test environments.
+
+## Silent failure mode
+
+The default behavior is governed by `PulseConfig.silentFailures`, which is `true` out of the box. When `silentFailures` is `true`, any exception thrown by a transport's `send` method is caught and swallowed — your app continues running normally.
+
+Inside `PulseLogger._send`, every call to `transport.send` is wrapped in a try/catch:
+
+```dart
+Future<void> _send(LogEvent event) async {
+  try {
+    await transport.send(event);
+  } on Object catch (error, stackTrace) {
+    onError?.call(error, stackTrace);
+    if (!config.silentFailures) {
+      rethrow;
+    }
+  }
+}
+```
+
+The sequence is:
+1. `transport.send(event)` is awaited.
+2. If it throws, `onError` is called with the error and stack trace (if a callback was supplied).
+3. If `silentFailures` is `true`, execution returns normally.
+4. If `silentFailures` is `false`, the exception is rethrown to the caller.
+
+## Visibility via onError
+
+Swallowing failures silently is safe for production uptime, but you still want visibility into delivery issues. Supply an `onError` callback when constructing `PulseLogger` to route transport errors to a secondary system — a local log, a crash reporter, or an in-memory buffer for diagnostics.
+
+```dart
+final logger = PulseLogger(
+  config: PulseConfig(
+    environment: 'production',
+    appName: 'Checkout App',
+  ),
+  transport: SlackTransport(
+    webhookUrl: 'https://hooks.slack.com/services/...',
+  ),
+  onError: (error, stackTrace) {
+    // Forward to a secondary logger, crash reporter, or print to stderr.
+    debugPrint('pulse_logger transport error: $error');
+  },
+);
+```
+
+The `onError` callback has the type `PulseLoggerErrorCallback`:
+
+```dart
+typedef PulseLoggerErrorCallback = void Function(
+  Object error,
+  StackTrace stackTrace,
+);
+```
+
+<Note>
+`onError` is invoked before the `silentFailures` check, so it fires regardless of whether the exception will be rethrown. You always get observability, even in silent mode.
+</Note>
+
+## Strict mode for testing
+
+Set `silentFailures: false` when you want transport failures to surface as test failures. This is the recommended approach for unit and integration tests — if your transport is misconfigured, the test fails immediately with a clear exception rather than passing silently.
+
+```dart
+final logger = PulseLogger(
+  config: PulseConfig(
+    environment: 'test',
+    appName: 'My App',
+    silentFailures: false,
+  ),
+  transport: SlackTransport(
+    webhookUrl: 'https://hooks.slack.com/services/...',
+  ),
+);
+
+// Any transport failure will now propagate as an unhandled exception.
+await logger.info(event: 'test_event', title: 'Test event');
+```
+
+<Tip>
+Use `silentFailures: false` in unit tests to catch transport issues early. A test that silently passes despite a broken transport gives you false confidence.
+</Tip>
+
+## SlackTransportException
+
+When `SlackTransport` fails — whether due to a non-2xx HTTP response, a network error, or a timeout — it wraps the failure in a `SlackTransportException`. This exception carries two fields:
+
+```dart
+class SlackTransportException implements Exception {
+  const SlackTransportException(this.message, {this.cause});
+
+  /// Human-readable failure description.
+  final String message;
+
+  /// Optional underlying error.
+  final Object? cause;
+}
+```
+
+You can catch it directly in an `onError` callback or, when `silentFailures: false`, in a try/catch around the logger call:
+
+```dart
+try {
+  await logger.error(
+    event: 'payment_failed',
+    title: 'Payment failed',
+    error: e,
+  );
+} on SlackTransportException catch (e) {
+  print('Slack delivery failed: ${e.message}');
+  if (e.cause != null) print('Caused by: ${e.cause}');
+}
+```
+
+## Timeout handling
+
+`SlackTransport` bounds every I/O operation with its own `timeout` parameter (default `Duration(seconds: 5)`). This is independent from `PulseConfig.timeout` — `SlackTransport` does not read from `PulseConfig` at all. Set it directly on the transport constructor when you need tighter latency control:
+
+```dart
+final transport = SlackTransport(
+  webhookUrl: 'https://hooks.slack.com/services/...',
+  timeout: const Duration(seconds: 3),
+);
+```
+
+When a request exceeds the timeout, `SlackTransport` throws a `SlackTransportException` with a descriptive message:
+
+```
+SlackTransportException: Slack webhook request timed out after 0:00:03.000000.
+```
+
+With `silentFailures: true` (the default), this exception is caught by `PulseLogger._send` and passed to `onError` if one is registered, then discarded — so a slow or unreachable Slack endpoint never blocks your application.
+
+## Related pages
+
+- [PulseConfig reference](/api/pulse-config)
+- [SlackTransport reference](/api/slack-transport)
+- [Transport interface](/api/transport)
+- [Testing your integration](/guides/testing)

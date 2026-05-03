@@ -1,0 +1,140 @@
+---
+title: "SlackTransport: alert delivery via Slack Incoming Webhooks"
+description: "SlackTransport posts pulse_logger events as rich Slack Block Kit messages via an Incoming Webhook, with per-level color coding and a configurable timeout."
+---
+
+`SlackTransport` delivers log events to a Slack channel through the [Slack Incoming Webhooks API](https://api.slack.com/messaging/webhooks). Each event becomes a Block Kit message with a color-coded attachment, a structured header, context metadata, and optional properties, error, and stack trace sections. It uses `dart:io`'s `HttpClient` directly — no external HTTP dependencies are required.
+
+## Getting a webhook URL
+
+You need to create a Slack Incoming Webhook before you can use `SlackTransport`.
+
+<Steps>
+  <Step title="Create a Slack app">
+    Go to [api.slack.com/apps](https://api.slack.com/apps) and create a new app for your workspace.
+  </Step>
+  <Step title="Enable Incoming Webhooks">
+    In your app's settings, navigate to **Incoming Webhooks** and toggle the feature on.
+  </Step>
+  <Step title="Add a webhook to your workspace">
+    Click **Add New Webhook to Workspace**, select the target channel, and authorize.
+  </Step>
+  <Step title="Copy the webhook URL">
+    Copy the generated URL — it starts with `https://hooks.slack.com/services/`. Pass it as `webhookUrl` when constructing `SlackTransport`.
+  </Step>
+</Steps>
+
+## Constructor
+
+```dart
+SlackTransport({
+  required String webhookUrl,
+  Duration timeout = const Duration(seconds: 5),
+})
+```
+
+<ParamField path="webhookUrl" type="String" required>
+  The Slack Incoming Webhook URL. Parsed to a `Uri` at construction time. Belongs on the transport, not in `PulseConfig`, so channel-specific secrets stay at the delivery boundary.
+</ParamField>
+
+<ParamField path="timeout" type="Duration" default="Duration(seconds: 5)">
+  Per-request timeout applied to the outbound HTTP POST. If the request does not complete within this duration, a `SlackTransportException` is thrown with a timeout message.
+</ParamField>
+
+## Usage
+
+```dart
+final logger = PulseLogger(
+  config: PulseConfig(
+    environment: 'production',
+    appName: 'Checkout App',
+    minimumLevel: LogLevel.warning,
+  ),
+  transport: SlackTransport(
+    webhookUrl: 'https://hooks.slack.com/services/...',
+  ),
+);
+
+await logger.error(
+  event: 'payment_failed',
+  title: 'Payment failed',
+  error: error,
+  stackTrace: stackTrace,
+  properties: {
+    'gateway': 'stripe',
+    'amount': 49.99,
+  },
+);
+```
+
+## Message structure
+
+`SlackTransport` delegates payload construction to `SlackPayloadBuilder`, which produces a Block Kit payload with the following sections:
+
+| Block | Content |
+|---|---|
+| Header | Level emoji + event title |
+| Context | ISO 8601 timestamp \| environment \| app name |
+| Section fields | Event name, level, environment, app name, session ID (when present) |
+| Properties | JSON-encoded properties in a code block (when non-empty) |
+| Error | Error string in a code block (when present) |
+| Stack trace | Stack trace in a code block (when present) |
+
+### Level colors
+
+The attachment sidebar uses a hex color that changes with severity:
+
+| Level | Color |
+|---|---|
+| `debug` | `#9CA3AF` (gray) |
+| `info` | `#2563EB` (blue) |
+| `warning` | `#F59E0B` (amber) |
+| `error` | `#DC2626` (red) |
+| `critical` | `#7F1D1D` (dark red) |
+
+### Level emojis
+
+| Level | Emoji |
+|---|---|
+| `debug` | `:mag:` |
+| `info` | `:information_source:` |
+| `warning` | `:warning:` |
+| `error` | `:x:` |
+| `critical` | `:rotating_light:` |
+
+## Error handling
+
+`SlackTransport` throws `SlackTransportException` in two situations:
+
+- The webhook returns a non-2xx HTTP status code.
+- The request exceeds the configured `timeout`.
+
+When `PulseConfig.silentFailures` is `true` (the default), `PulseLogger` catches this exception internally and calls your `onError` callback if one is provided, so a Slack delivery failure never propagates to your application code.
+
+```dart
+final logger = PulseLogger(
+  config: PulseConfig(
+    environment: 'production',
+    appName: 'Checkout App',
+    silentFailures: true,
+  ),
+  transport: SlackTransport(webhookUrl: webhookUrl),
+  onError: (error, stackTrace) {
+    // Log the delivery failure elsewhere or increment a metric.
+  },
+);
+```
+
+<Warning>
+Do not embed a Slack Incoming Webhook URL directly in a Flutter or other mobile app binary. Webhook URLs shipped inside a public app binary can be extracted by a motivated user. For production mobile apps, route events through a backend or serverless proxy that holds the webhook URL server-side:
+
+```
+mobile app → your backend proxy → Slack Incoming Webhook
+```
+
+Your proxy can enforce authentication, rate limiting, payload validation, and webhook rotation without exposing the URL to clients.
+</Warning>
+
+<Note>
+`SlackTransport` uses `dart:io`'s `HttpClient` internally. It has no dependency on `package:http` or any other HTTP library. Call `logger.dispose()` when you are done with the logger to close the underlying HTTP client.
+</Note>

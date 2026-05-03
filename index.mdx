@@ -1,133 +1,63 @@
 ---
-title: "Introduction"
-description: "Welcome to the new home for your documentation"
-icon: 'star'
+title: "pulse_logger: structured event logging for Dart apps"
+description: "pulse_logger is a Dart-first SDK for operational event logging with structured events, severity levels, Slack alerts, and built-in data sanitization."
 ---
 
-## Setting up
+`pulse_logger` gives your Dart app a lightweight, structured logging layer — named events, severity levels, property sanitization, and transport routing to Console or Slack without adopting a full analytics stack. It ships with zero production dependencies and is designed to never crash your app when a transport fails.
 
-Get your documentation site up and running in minutes.
-
-<Card
-  title="Start here"
-  icon="rocket"
-  href="/quickstart"
-  horizontal
->
-  Follow our three step quickstart guide.
-</Card>
-
-## Make it yours
-
-Design a docs site that looks great and empowers your users.
-
-<Columns cols={2}>
-  <Card
-    title="Edit locally"
-    icon="pen-to-square"
-    href="/development"
-  >
-    Edit your docs locally and preview them in real time.
+<CardGroup cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Send your first event in under five minutes
   </Card>
-  <Card
-    title="Customize your site"
-    icon="palette"
-    href="/essentials/settings"
-  >
-    Customize the design and colors of your site to match your brand.
+  <Card title="Installation" icon="download" href="/installation">
+    Add pulse_logger to your pubspec.yaml
   </Card>
-    <Card
-    title="Set up navigation"
-    icon="map"
-    href="/essentials/navigation"
-  >
-    Organize your docs to help users find what they need and succeed with your product.
+  <Card title="Transports" icon="paper-plane" href="/transports/overview">
+    Console, Slack, and multi-channel delivery
   </Card>
-  <Card
-    title="API documentation"
-    icon="terminal"
-    href="/api-reference/introduction"
-  >
-    Auto-generate API documentation from OpenAPI specifications.
+  <Card title="API Reference" icon="code" href="/api/pulse-logger">
+    Full reference for every public class and method
   </Card>
-</Columns>
+</CardGroup>
 
-## Create beautiful pages
+## What pulse_logger does
 
-Everything you need to create world-class documentation.
+pulse_logger wraps your app's operational events in a consistent structure — event name, title, severity level, environment, and arbitrary properties — and routes them to one or more transports. The built-in `ConsoleTransport` is ideal for local development and CI. The `SlackTransport` posts rich Block Kit messages to any Slack Incoming Webhook, making it easy to get alerted on payment failures, checkout retries, or any critical event in production.
 
-<Columns cols={2}>
-  <Card
-    title="Write with MDX"
-    icon="pen-fancy"
-    href="/essentials/markdown"
-  >
-    Use MDX to style your docs pages.
-  </Card>
-  <Card
-    title="Code samples"
-    icon="code"
-    href="/essentials/code"
-  >
-    Add sample code to demonstrate how to use your product.
-  </Card>
-  <Card
-    title="Images"
-    icon="image"
-    href="/essentials/images"
-  >
-    Display images and other media.
-  </Card>
-  <Card
-    title="Reusable snippets"
-    icon="recycle"
-    href="/essentials/reusable-snippets"
-  >
-    Write once and reuse across your docs.
-  </Card>
-</Columns>
+<Steps>
+  <Step title="Add the dependency">
+    Add `pulse_logger` to your `pubspec.yaml` and run `dart pub get`.
+  </Step>
+  <Step title="Create a logger">
+    Instantiate `PulseLogger` with a `PulseConfig` and a transport of your choice.
+  </Step>
+  <Step title="Log events">
+    Call `logger.info(...)`, `logger.error(...)`, or any level method with an event name, title, and optional properties.
+  </Step>
+  <Step title="Dispose when done">
+    Call `logger.dispose()` to release HTTP client resources held by transports.
+  </Step>
+</Steps>
 
-## Make your content agent ready
+## Key features
 
-Make your docs work for humans and AI agents alike.
-
-<Columns cols={2}>
-  <Card
-    title="Prompt component"
-    icon="robot"
-    href="/agent-ready/prompt"
-  >
-    Embed shareable AI prompts readers can copy or open in Cursor.
+<CardGroup cols={2}>
+  <Card title="Structured events" icon="list-check" href="/api/log-event">
+    Every event carries a machine-readable name, human-readable title, severity, environment, and typed properties.
   </Card>
-  <Card
-    title="Visibility"
-    icon="eye"
-    href="/agent-ready/visibility"
-  >
-    Show different content to humans and agents reading your docs.
+  <Card title="Five severity levels" icon="layer-group" href="/configuration/log-levels">
+    debug, info, warning, error, and critical — filter by minimum level to control what gets delivered.
   </Card>
-  <Card
-    title="Contextual menu"
-    icon="bolt"
-    href="/agent-ready/contextual"
-  >
-    Give readers one-click access to Claude, ChatGPT, Cursor, and more.
+  <Card title="Data sanitization" icon="shield-halved" href="/configuration/sanitization">
+    Built-in redaction of tokens, passwords, API keys, and custom sensitive fields before any transport sees them.
   </Card>
-  <Card
-    title="AI coding tools"
-    icon="wand-magic-sparkles"
-    href="/ai-tools/claude-code"
-  >
-    Set up Claude Code, Cursor, or Windsurf with Mintlify's skill.
+  <Card title="Silent failure mode" icon="bell-slash" href="/guides/error-handling">
+    Transport errors are swallowed by default so logging never breaks your app, with an optional onError callback for visibility.
   </Card>
-</Columns>
-
-## Need inspiration?
-
-<Card
-  title="See complete examples"
-  icon="stars"
-  href="https://mintlify.com/customers"
->
-  Browse our showcase of exceptional documentation sites.
-</Card>
+  <Card title="Multi-transport fan-out" icon="share-nodes" href="/transports/multi-transport">
+    Send the same event to Console and Slack simultaneously with PulseMultiTransport.
+  </Card>
+  <Card title="Custom transports" icon="plug" href="/transports/custom">
+    Implement the Transport interface to route events to any destination.
+  </Card>
+</CardGroup>
